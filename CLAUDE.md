@@ -49,20 +49,27 @@ first.
 
 ## Installed modules
 
-`foundation, rendering, rendering-text, camera, cursor, ui, physics, collision, debug, audio`
-(see `monodreams.json`). Each lives at `Gmtk2026.Core/MonoDreams/<module>/` with its own docs.
+`foundation, rendering, rendering-text, camera, cursor, ui, physics, collision, debug, audio,
+level-loading, level-editor` (see `monodreams.json`). Each lives at
+`Gmtk2026.Core/MonoDreams/<module>/` with its own docs. `level-loading` + `level-editor` give
+native `.mdscene` loading and the in-game editor; they were **decoupled from LDtk** in this repo
+(see below).
 
 ## Known engine gaps found while scaffolding (alpha CLI registry)
 
-These are real upstream issues, documented in `docs/NEXT-STEPS.md`:
+These are real upstream issues found while scaffolding, documented in `docs/NEXT-STEPS.md`:
 
-- **`level-loading` won't compile standalone** — `EntitySpawnRequest`/`CurrentLevelComponent` are
-  typed on LDtk runtime types (`LayerInstance`, `LDtkLevel`) but the module declares no LDtk dep.
-  The engine satisfies this with a **vendored `LDtk.csproj`** (recompiles for desktop + web). To
-  add the native editor (`level-editor` → `level-loading`), reference that vendored project.
+- **`level-loading` LDtk coupling — FIXED in this repo.** `EntitySpawnRequest`/`CurrentLevelComponent`
+  and `LevelLoadRequestSystem` were typed on LDtk runtime types (`LayerInstance`, `LDtkLevel`,
+  `LDtkWorld`) despite the boot path being native-only. We own the source, so the coupling was
+  removed: `EntitySpawnRequest` dropped its `LayerInstance Layer` member, `CurrentLevelComponent`
+  now holds a plain level-id string, and `LevelLoadRequestSystem` is native-only (its ctor is now
+  `(World, Func<string,bool>? tryLoadNativeScene)` — the `content`/`enableLegacyLdtkFallback`
+  params are gone). No LDtk NuGet, no vendored LDtk. If you re-run `monodreams add level-loading`
+  from upstream, re-apply this decoupling.
 - **`dialogue` won't compile standalone** — its `YarnSpinner{Importer,Processor,Writer}` need the
   build-time `MonoGame.Framework.Content.Pipeline` (desktop) / KNI content-pipeline (web) package,
-  which the module doesn't inject.
+  which the module doesn't inject. Not installed; see NEXT-STEPS §2.
 - **CLI-scaffolded `WebPlatformServices` was missing `IPlatformServices.ExportScene`** — the web
   template lagged the interface. Fixed here (returns contents as the documented out-of-band
   fallback). If you re-scaffold a web head with the current CLI, re-apply this.

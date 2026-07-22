@@ -2,3 +2,11 @@ bin/
 obj/
 debug/
 *.user
+
+# IDE / editor
+.idea/
+.vs/
+*.user
+
+# OS
+.DS_Store

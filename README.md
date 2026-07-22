@@ -51,23 +51,26 @@ binary NuGet. Read and edit it freely.
 ## Installed modules
 
 `foundation`, `rendering`, `rendering-text`, `camera`, `cursor`, `ui`, `physics`, `collision`,
-`debug`, `audio` — everything needed for a platformer: the draw stack, camera-follow, velocity +
-gravity, AABB/SAT collision, bitmap-font text, flexbox UI, a textured cursor, debug overlays, and
-audio.
+`debug`, `audio`, `level-loading`, `level-editor` — everything needed for a platformer with an
+in-game level editor: the draw stack, camera-follow, velocity + gravity, AABB/SAT collision,
+bitmap-font text, flexbox UI, a textured cursor, debug overlays, audio, native `.mdscene`
+level loading, and the native MonoDreams editor (scene round-trip, selection, undo/redo, transform
+gizmo, toolbar).
+
+### LDtk removed
+
+`level-loading` shipped coupled to LDtk *runtime types* (`LDtkLevel`, `LayerInstance`), even though
+the boot path is native-only (`.mdscene`). Since we own the source, that coupling was **removed**
+outright (no vendored LDtk, no LDtk NuGet) rather than dragged in to satisfy the compiler — the
+editor reads/writes native `.mdscene`, so nothing of value was lost. See
+[`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) for the exact changes. `level-ldtk` is not installed by
+design.
 
 ### Deliberately not installed (yet)
 
-Three modules were left out of this first pass because the alpha CLI registry can't install them
-cleanly — see [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) for the full diagnosis and the plan to
-wire them back in:
-
-- **`level-editor`** (the native in-game editor you want) — depends on `level-loading`.
-- **`level-loading`** — its public API is typed on LDtk runtime types; needs the vendored `LDtk`
-  runtime project referenced (the engine's own approach; works desktop + web).
 - **`dialogue`** (YarnSpinner) — ships MGCB content-pipeline classes that need the
-  `MonoGame.Framework.Content.Pipeline` build-time package.
-
-`level-ldtk` is intentionally excluded per project direction (native editor, not the LDtk workflow).
+  `MonoGame.Framework.Content.Pipeline` build-time package the module doesn't inject. Add only if
+  you want branching dialogue; see [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) §2.
 
 ### Adding more modules later
 

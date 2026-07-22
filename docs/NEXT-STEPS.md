@@ -1,35 +1,43 @@
 # Next steps
 
-The scaffold installed the 10 cleanly-installable modules and verified an empty game boots on
-desktop and web. This file records what was left out, exactly why, and how to add it back.
+The project has the 12 installed modules (incl. the native `level-editor`) and verified an empty
+game boots on desktop and builds on web. This file records the LDtk decoupling that was done, and
+what remains to add.
 
-## 1. Native level editor (`level-editor`) — your stated priority
+## 1. Native level editor (`level-editor`) — DONE (installed + LDtk-decoupled)
 
-**What you want:** the in-game MonoDreams editor (scene round-trip, selection, undo/redo, transform
-gizmo, toolbar) — *not* the LDtk workflow.
+The `level-loading` + `level-editor` modules are installed and build on desktop **and** web with
+**no LDtk dependency at all** (no vendored LDtk project, no `LDtkMonogame` NuGet).
 
-**Why it's not installed yet:** `level-editor` depends on `level-loading`, and in this alpha the
-`level-loading` source is coupled to LDtk *runtime types* — `EntitySpawnRequest.Layer` is a
-`LDtk.LayerInstance` and `CurrentLevelComponent.LevelData` is an `LDtk.LDtkLevel`. Its
-`module.json` declares only `foundation` as a dependency and injects no LDtk package, so it fails
-to compile on its own. This is upstream debt (CORE_TENETS §6/§10: the LDtk parser is "import-only"
-but the shared plumbing still names LDtk types).
+`level-loading` had shipped coupled to LDtk *runtime types* even though the boot path is native-only
+(`.mdscene` via `SceneReaderSystem`); `level-editor` itself had none (only doc-comment mentions).
+Since we own the source, the coupling was removed rather than satisfied. Exact changes:
 
-**The fix (matches the engine's own build, works desktop + web):** reference the **vendored LDtk
-runtime project** the engine ships — `MonoDreams/level-ldtk/vendor/LDtkMonogame/LDtk/LDtk.csproj`
-— rather than the `LDtkMonogame` NuGet (which has no KNI/web build). Concretely:
+- **`Message/EntitySpawnRequest.cs`** — dropped `using LDtk;` and the `LayerInstance Layer` member
+  (zero readers; the full constructor that took it was never called — only the lightweight
+  `("prefab:<id>", pos)` form is used by `PrefabFactory`).
+- **`Component/Level/CurrentLevelComponent.cs`** — was `readonly struct CurrentLevelComponent(LDtkLevel)`;
+  now holds a plain `string LevelIdentifier`. Nothing read `.LevelData`; the type is kept because
+  `EditorTransport` does `Remove<CurrentLevelComponent>()` on Restart.
+- **`System/Level/LevelLoadRequestSystem.cs`** — removed the LDtk world load and the entire legacy
+  `enableLegacyLdtkFallback` path. Constructor is now `(World world, Func<string,bool>? tryLoadNativeScene)`
+  (the `ContentManager content` and `enableLegacyLdtkFallback` params are gone). Native scene hit →
+  loads via the reader; miss → fails loud.
 
-1. Copy the vendored LDtk runtime into this repo (e.g. `Gmtk2026.Core/vendor/LDtkMonogame/`), or
-   `monodreams add level-ldtk` and keep only the vendor tree.
-2. Add a `ProjectReference` to `LDtk.csproj` from `Gmtk2026.Core` (no `AdditionalProperties` — it
-   recompiles against the active `$(MonoDreamsPlatform)` backend; see the engine csproj comment).
-3. `monodreams add level-loading level-editor --project . --registry <clone>`.
-4. Build both backends; wire an editor screen per `level-editor`'s post-install notes
-   (`GatedSystem` + `EditTimeBehavior.Freeze` on game logic/physics/camera; editor systems
-   `RunNormally`). Reference: the engine's `MonoDreams.Examples.Core/Screens/LevelEditorScreen.cs`.
+**If you ever `monodreams add level-loading` again from upstream, re-apply these three edits.**
 
-The editor reads/writes native `.mdscene` (not LDtk) at runtime — the LDtk dependency is purely a
-compile-time artifact of the shared plumbing, so this satisfies "native editor, no LDtk workflow".
+### Remaining: wire an actual editor screen (needs content)
+
+The modules compile and instantiate; standing up a *usable* editor screen is game work:
+
+1. Build a screen that registers the editor systems (`SelectionSystem`, `EditorModeToggleSystem`,
+   `EditorCommandSystem`, `SceneReaderSystem`, `GizmoSystem`, `ToolbarSystem`) `RunNormally` +
+   Edit-guarded, wraps game-logic/physics/camera-follow in `GatedSystem(child, EditTimeBehavior.Freeze)`,
+   and creates one shared `EditorHistory` + one `GizmoStateComponent` entity. Enter/exit Edit by
+   flipping `gameState.RunMode` (no screen swap). Reference: the engine's
+   `MonoDreams.Examples.Core/Screens/LevelEditorScreen.cs`.
+2. The **toolbar and gizmo need textures + a bitmap font** → that requires the content pipeline
+   (§3 below). Until content is wired, the editor systems run but have no chrome to draw.
 
 ## 2. Dialogue (`dialogue`, YarnSpinner) — if you want branching dialogue
 

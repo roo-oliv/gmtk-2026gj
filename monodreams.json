@@ -15,8 +15,10 @@
     "physics",
     "collision",
     "debug",
-    "audio"
+    "audio",
+    "level-loading",
+    "level-editor"
   ],
   "createdAt": "2026-07-22T22:28:32.0484740Z",
-  "updatedAt": "2026-07-22T22:28:32.6383090Z"
+  "updatedAt": "2026-07-22T22:40:12.8065460Z"
 }
