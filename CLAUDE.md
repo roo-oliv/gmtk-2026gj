@@ -1,0 +1,77 @@
+# CLAUDE.md — Gmtk2026
+
+A GMTK 2026 jam game on the **MonoDreams** engine (code-first, ECS-pure 2D; MonoGame on desktop,
+KNI/BlazorGL on web). The engine is **vendored as source you own** under
+`Gmtk2026.Core/MonoDreams/<module>/` — not a NuGet. Read and edit it in place.
+
+## Read before non-trivial work
+
+1. **`docs/engine/CORE_TENETS.md`** — engine-wide invariants (ECS purity, hierarchy/transform,
+   the rendering pipeline order, physics/collision stages, the reference pipeline). Most
+   "surprising" bugs are a violated tenet. Load this for any task that adds/changes a component,
+   system, message, screen, or factory.
+2. **`Gmtk2026.Core/MonoDreams/<module>/docs/premises.md`** — per-module load-bearing invariants,
+   for each module you touch. (`docs/overview.md` alongside it is the wiring tour.)
+3. When you spawn a subagent for module work, **pass those doc paths in its prompt** — subagents
+   don't auto-load this file.
+
+## Architecture (the short version)
+
+- **ECS on DefaultEcs.** Components = pure data (`…Component`), systems = logic (`…System`),
+  messages = pub/sub events (no suffix). Before adding a component, check for one to extend — the
+  engine avoids component sprawl.
+- **The screen owns pipeline order.** Systems make no assumption about what ran before them; the
+  screen registers them in the right order. Canonical order: input → game logic → physics
+  (Movement → Velocity → Detection → Resolution → Commit) → hierarchy → camera → cursor → render
+  (Culling → SpritePrep → YSort → TextPrep → MeshPrep → MasterRender) last.
+- **One draw component.** `DrawComponent` (Sprite/Text/NinePatch/Mesh) + `MasterRenderSystem` is
+  the only renderer. Never call `SpriteBatch` outside the prep→master path; never add a parallel
+  render/draw component.
+- **`GameRoot.cs`** (in Core) is the entry Game. It currently boots an empty world. Grow it by
+  building a `ScreenController` + an `IGameScreen` and registering module systems.
+
+## Build & verify
+
+```bash
+dotnet build Gmtk2026.sln                              # Core + Desktop (desktop backend)
+dotnet run   --project Gmtk2026.Desktop                # run desktop
+dotnet build Gmtk2026.Web -p:MonoDreamsPlatform=web    # web (global -p: required; needs wasm-tools)
+```
+
+The platform backend is the global `$(MonoDreamsPlatform)` property (`desktop` default / `web`),
+selected by the head, never baked into Core. The web head is excluded from the default `.sln`
+build on purpose (its property must be passed globally at restore).
+
+No content pipeline is wired yet — `GameRoot` loads no assets. The moment you add fonts
+(`rendering-text` in practice needs a bitmap font), audio files, or Yarn, you must wire the head's
+content build. On web this is non-trivial and OS-dependent — read `docs/engine/web-targeting.md`
+first.
+
+## Installed modules
+
+`foundation, rendering, rendering-text, camera, cursor, ui, physics, collision, debug, audio`
+(see `monodreams.json`). Each lives at `Gmtk2026.Core/MonoDreams/<module>/` with its own docs.
+
+## Known engine gaps found while scaffolding (alpha CLI registry)
+
+These are real upstream issues, documented in `docs/NEXT-STEPS.md`:
+
+- **`level-loading` won't compile standalone** — `EntitySpawnRequest`/`CurrentLevelComponent` are
+  typed on LDtk runtime types (`LayerInstance`, `LDtkLevel`) but the module declares no LDtk dep.
+  The engine satisfies this with a **vendored `LDtk.csproj`** (recompiles for desktop + web). To
+  add the native editor (`level-editor` → `level-loading`), reference that vendored project.
+- **`dialogue` won't compile standalone** — its `YarnSpinner{Importer,Processor,Writer}` need the
+  build-time `MonoGame.Framework.Content.Pipeline` (desktop) / KNI content-pipeline (web) package,
+  which the module doesn't inject.
+- **CLI-scaffolded `WebPlatformServices` was missing `IPlatformServices.ExportScene`** — the web
+  template lagged the interface. Fixed here (returns contents as the documented out-of-band
+  fallback). If you re-scaffold a web head with the current CLI, re-apply this.
+
+## Conventions
+
+- Components end in `Component`, systems in `System`, messages have no suffix.
+- `TransformComponent` is the single spatial component (position/rotation/scale/origin + parent).
+- Entities that render need: `TransformComponent` + type source (e.g. `SpriteInfoComponent`) +
+  `DrawComponent` + `VisibleComponent` (added by `CullingSystem` for the Main target).
+- `Logger` (`MonoDreams.State.Logger`) replaces `Console.WriteLine`; it's initialized in
+  `GameRoot.Initialize()` and writes to `<basedir>/debug/monodreams_*.log`.

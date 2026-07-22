@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <!--
+    Gmtk2026.Web — the BlazorGL (KNI) head: a Blazor WebAssembly host that boots WebGame
+    (Gmtk2026.Core, built for the web backend) in the browser.
+
+    BUILD IT WITH:  dotnet build Gmtk2026.Web -p:MonoDreamsPlatform=web
+    The property must be GLOBAL (passed via -p:) so it propagates through the reference graph at
+    RESTORE time (AdditionalProperties on a ProjectReference does not flow to restore). This head is
+    intentionally excluded from the solution's default build so a plain `dotnet build` of the .sln
+    does not try to build it without the property. Requires the `wasm-tools` dotnet workload
+    (`dotnet workload install wasm-tools`).
+  -->
+  <PropertyGroup>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Gmtk2026.Web</RootNamespace>
+    <AssemblyName>Gmtk2026.Web</AssemblyName>
+    <DefineConstants>$(DefineConstants);BLAZORGL;MONODREAMS_WEB</DefineConstants>
+    <KniPlatform>BlazorGL</KniPlatform>
+    <BlazorEnableTimeZoneSupport>false</BlazorEnableTimeZoneSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="WebGame.cs" />
+    <Compile Include="WebPlatformServices.cs" />
+    <Compile Include="Pages\Index.razor.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared game library, built for the WEB backend (KNI). MonoDreamsPlatform=web must be a
+         global property (-p:) for the restore to resolve the KNI packages transitively. -->
+    <ProjectReference Include="..\Gmtk2026.Core\Gmtk2026.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- KNI split framework packages (transitively included by Kni.Platform.Blazor.GL, pinned here). -->
+    <PackageReference Include="nkast.Xna.Framework" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Content" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Graphics" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Audio" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Media" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Input" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Game" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Devices" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Storage" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.XR" Version="4.2.9001" />
+    <!-- BlazorGL platform (GraphicsDevice + window/canvas backend for WebGL). -->
+    <PackageReference Include="nkast.Kni.Platform.Blazor.GL" Version="4.2.9001" />
+  </ItemGroup>
+
+  <ItemGroup Condition=" '$(TargetFramework)' == 'net8.0' ">
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="8.0.11" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="8.0.11" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    CONTENT BUILD (not wired here on purpose): this starter head boots the empty GameRoot, which loads
+    NO content, so it runs with no content pipeline. The MOMENT you `monodreams add` a module that builds
+    content for web (fonts via rendering-text, level-ldtk, dialogue/Yarn), this head needs KNI's web
+    content-build wiring — the desktop head's MonoGame.Content.Builder.Task has no web equivalent here.
+    The web recipe is non-trivial and OS-dependent (KNI's MGCB builder ships Windows-only native libs, so
+    macOS/Linux needs a FreeImage/freetype shim, plus per-backend /reference: dlls). Copy the working set
+    of targets from MonoDreams.Examples.Web.csproj (BuildWebContentPipelineDlls + PrepareKniContentNativeShim,
+    nkast.Xna.Framework.Content.Pipeline.Builder, KniContentReference) and read docs/web-targeting.md
+    ("Content build (the same .mgcb, two backends)") before adding a content-using module on web.
+  -->
+</Project>

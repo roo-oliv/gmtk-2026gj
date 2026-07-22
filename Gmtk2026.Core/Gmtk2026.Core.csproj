@@ -1,0 +1,40 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Gmtk2026.Core — the shared game library. Holds MonoDreams engine source (added by
+    `monodreams add <module>`) and your game code. Backend-agnostic: the platform/backend is
+    selected by the head that references this project (AdditionalProperties="MonoDreamsPlatform=…"),
+    never baked here. $(MonoDreamsPlatform) (set in Directory.Build.props or by the head) gates the
+    backend packages that `monodreams add` injects.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Gmtk2026</RootNamespace>
+    <AssemblyName>Gmtk2026.Core</AssemblyName>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Default the backend when built standalone (e.g. `dotnet build` of this project alone). -->
+    <MonoDreamsPlatform Condition="'$(MonoDreamsPlatform)' == ''">desktop</MonoDreamsPlatform>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MonoDreamsPlatform)' == 'web'">
+    <DefineConstants>$(DefineConstants);MONODREAMS_WEB</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Label="MonoDreams.Cli managed">
+    <PackageReference Include="DefaultEcs" Version="0.18.0-beta01" />
+  </ItemGroup>
+  <ItemGroup Label="MonoDreams.Cli managed (desktop)" Condition="'$(MonoDreamsPlatform)' == 'desktop'">
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4" />
+    <PackageReference Include="MonoGame.Extended" Version="4.1.0" />
+  </ItemGroup>
+  <ItemGroup Label="MonoDreams.Cli managed (web)" Condition="'$(MonoDreamsPlatform)' == 'web'">
+    <PackageReference Include="nkast.Xna.Framework" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Content" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Graphics" Version="4.2.9001" />
+    <PackageReference Include="nkast.Xna.Framework.Input" Version="4.2.9001" />
+    <PackageReference Include="KNI.Extended" Version="6.0.0" />
+    <PackageReference Include="nkast.Xna.Framework.Audio" Version="4.2.9001" />
+  </ItemGroup>
+</Project>

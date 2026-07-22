@@ -1,0 +1,22 @@
+{
+  "schema": "https://monodreams.dev/state.schema.json",
+  "version": 1,
+  "platforms": [
+    "desktop",
+    "web"
+  ],
+  "modules": [
+    "foundation",
+    "rendering",
+    "rendering-text",
+    "camera",
+    "cursor",
+    "ui",
+    "physics",
+    "collision",
+    "debug",
+    "audio"
+  ],
+  "createdAt": "2026-07-22T22:28:32.0484740Z",
+  "updatedAt": "2026-07-22T22:28:32.6383090Z"
+}

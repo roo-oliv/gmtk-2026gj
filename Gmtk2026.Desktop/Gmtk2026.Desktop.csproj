@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Gmtk2026.Desktop — the DesktopGL head. Thin: owns the entry point only; all game logic lives in
+    Gmtk2026.Core (referenced as a desktop backend build, the Directory.Build.props default).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Gmtk2026</RootNamespace>
+    <AssemblyName>Gmtk2026.Desktop</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared game library, built for the desktop backend (default). -->
+    <ProjectReference Include="..\Gmtk2026.Core\Gmtk2026.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4" />
+    <PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.4" />
+  </ItemGroup>
+</Project>
