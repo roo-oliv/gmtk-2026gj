@@ -1,0 +1,58 @@
+{
+  "version": 3,
+  "layers": [
+    {
+      "name": "Cursor",
+      "depth": [
+        1,
+        1
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Sprites",
+      "depth": [
+        0.5,
+        0.5
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Background",
+      "depth": [
+        0,
+        0
+      ],
+      "ySorted": false
+    }
+  ],
+  "sources": [],
+  "entities": [
+    {
+      "id": 0,
+      "components": {
+        "core.Camera": {
+          "zoom": 1
+        },
+        "core.EntityInfo": {
+          "type": "Camera"
+        },
+        "core.Transform": {
+          "position": [
+            129.81744,
+            -58.84616
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ]
+}

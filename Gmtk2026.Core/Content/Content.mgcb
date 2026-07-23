@@ -92,3 +92,5 @@
 /processorParam:MakeSquare=False
 /processorParam:TextureFormat=Color
 /build:Mouse sprites/Catpaw Mouse icon.png
+#begin ./Levels/playground.mdscene
+/copy:./Levels/playground.mdscene
