@@ -10,7 +10,6 @@ using MonoDreams.Component;
 using MonoDreams.Component.Cursor;
 using MonoDreams.Component.Draw;
 using MonoDreams.Draw;
-using MonoDreams.LevelEditor.Component;
 using MonoDreams.LevelEditor.Composition;
 using MonoDreams.Platform;
 using MonoDreams.Renderer;
@@ -46,9 +45,10 @@ public sealed class EditorScreen : IGameScreen
     private readonly Camera _camera;
     private readonly ViewportManager _viewportManager;
     private readonly SpriteBatch _spriteBatch;
+    private readonly EditorSession _session;
+    private readonly EditorProjectContext? _projectContext;
     private readonly World _world;
     private readonly Dictionary<RenderTargetID, RenderTarget2D> _renderTargets;
-    private readonly BitmapFont _font;
     private readonly DrawLayerMap _layers;
 
     private readonly EditorPipelineRegistrar _updatePipeline = new();
@@ -65,7 +65,8 @@ public sealed class EditorScreen : IGameScreen
     }
 
     public EditorScreen(Game game, GraphicsDevice graphicsDevice, ContentManager content, Camera camera,
-        ViewportManager viewportManager, SpriteBatch spriteBatch)
+        ViewportManager viewportManager, SpriteBatch spriteBatch,
+        EditorSession session, EditorProjectContext? projectContext)
     {
         _game = game;
         _graphicsDevice = graphicsDevice;
@@ -73,6 +74,8 @@ public sealed class EditorScreen : IGameScreen
         _camera = camera;
         _viewportManager = viewportManager;
         _spriteBatch = spriteBatch;
+        _session = session;
+        _projectContext = projectContext;
 
         _renderTargets = new Dictionary<RenderTargetID, RenderTarget2D>
         {
@@ -81,7 +84,6 @@ public sealed class EditorScreen : IGameScreen
             { RenderTargetID.HUD, new RenderTarget2D(graphicsDevice, viewportManager.VirtualWidth, viewportManager.VirtualHeight) },
         };
 
-        _font = content.Load<BitmapFont>("Fonts/UAV-OSD-Sans-Mono-72-White-fnt");
         camera.Position = Vector2.Zero;
         _layers = DrawLayerMap.FromEnum<DrawLayer>();
         _world = new World();
@@ -106,20 +108,26 @@ public sealed class EditorScreen : IGameScreen
     {
         var cursorInputSystem = new CursorInputSystem(_world, _viewportManager);
 
-        // The universal editor overlay, built over THIS screen's world/camera/layers. Chrome reuses the
-        // bundled UAV font. No game input mapping is composed (no gameplay keys to suppress), so the
-        // overlay's raw-keyboard shortcuts drive it directly. projectContext=null ⇒ Save is disabled
-        // gracefully (loading/editing still work); resolve a game.mdproj / MONODREAMS_PROJECT_ROOT to enable it.
+        // The universal editor overlay, built over THIS screen's world/camera/layers — the Demos-host
+        // recipe (MonoDreams.Demos/DemoEditor.cs): PPMondwest chrome font (the font the chrome metrics
+        // are designed around), the engine's DefaultEditorKeys as the key surface, and the resolved
+        // project context so Save / the Scenes panel / the palette have a root.
+        var chromeFont = _content.Load<BitmapFont>("Fonts/PPMondwest-Regular-fnt");
+        var keys = new DefaultEditorKeys();
         _editor = new EditorOverlay(
-            _world, _camera, _layers, _content, _font, _graphicsDevice, _spriteBatch, _viewportManager,
-            new EditorInputBindings(),
+            _world, _camera, _layers, _content, chromeFont, _graphicsDevice, _spriteBatch, _viewportManager,
+            keys.Bindings,
             DebugDir(),
             requestExit: _game.Exit,
             setOsCursorVisible: visible => _game.IsMouseVisible = visible,
             provideCursorPipeline: false, // this screen wires its own cursor pipeline below
             sceneId: SceneId,
-            projectContext: null,
-            session: new EditorSession());
+            projectContext: _projectContext,
+            session: _session);
+        // Modal capture (keyboard half): while a Save/Load dialog, context menu, G/S/R modal, or the
+        // Inspector owns the keys, the editor keyboard stands down.
+        keys.ShouldSuppressInput = () =>
+            _editor.Dialog.IsOpen || _editor.Menu.IsOpen || _editor.Modal.IsActive || _editor.InspectorOwnsKeyboard;
         if (_editor.HasEditorOpPlan) cursorInputSystem.SkipHardwareRead = true;
 
         var hierarchySystem = new HierarchySystem(_world);
@@ -128,7 +136,9 @@ public sealed class EditorScreen : IGameScreen
         var p = _updatePipeline;
         p.Add("input", cursorInputSystem, EditTimeBehavior.RunNormally);
 
-        // Editor input owners (modal keyboard/mouse), in the reference order.
+        // The default editor keyboard surface (tool-contextual keys), then the editor input owners
+        // (modal keyboard/mouse), in the reference order.
+        p.Add("editor.keys", keys, EditTimeBehavior.RunNormally);
         p.Add("editor.sceneReader", _editor.SceneReader, EditTimeBehavior.RunNormally);
         p.Add("editor.dialog", _editor.Dialog, EditTimeBehavior.RunNormally);
         p.Add("editor.contextMenu", _editor.Menu, EditTimeBehavior.RunNormally);
@@ -222,12 +232,23 @@ public sealed class EditorScreen : IGameScreen
         };
         MonoDreams.Cursor.Cursor.Create(_world, cursorTextures, RenderTargetID.HUD);
 
+        // The common Load-time editor wiring (mirrors DemoEditor.BindScene): name the active tab from
+        // the bound scene id; register the scene-content reload Restart re-runs; publish the optional
+        // bound-scene load now (a saved playground.mdscene comes up under the code-built demo scene)
+        // unless a tab activation restores a snapshot instead; bind the Scenes catalog + switch hand-off.
         _editor.SetSceneId(SceneId);
-        // Restart rebuilds the demo scene (there is no bound scene file to reload here).
         _editor.Transport.RebuildCodeContent = CreateDemoScene;
-
+        _editor.Transport.ReloadSceneContent = () =>
+            NativeLevelLoader.TryPublishSceneLoad(_world, content.RootDirectory, SceneId, _projectContext);
         CreateDemoScene();
-        Logger.Info($"EditorScreen loaded: full editor overlay composed over a demo scene (id '{SceneId}').");
+        if (!_editor.RestorePendingActivation(screenController.State))
+            NativeLevelLoader.TryPublishSceneLoad(_world, content.RootDirectory, SceneId, _projectContext);
+        _editor.BindSceneCatalog(GameRoot.Screen.Editor,
+            () => screenController.RegisteredScreens,
+            entry => screenController.LoadScreen(entry.ScreenName));
+
+        Logger.Info($"EditorScreen loaded: full editor overlay composed over a demo scene (id '{SceneId}'). " +
+                    $"Project root: {(_projectContext is { Resolved: true } ? _projectContext.ProjectRoot : "(unresolved — Save disabled)")}.");
     }
 
     /// <summary>Builds the editable demo scene: a few colored sprites tagged as scene objects so the
@@ -260,8 +281,9 @@ public sealed class EditorScreen : IGameScreen
             });
             e.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
             e.Set<VisibleComponent>();
-            // Mark as a scene-content root so selection/gizmo target it and Save serializes it.
-            e.Set(new SceneObjectComponent());
+            // NOT SceneObjectComponent-tagged (the Demos pattern): code-built content is selectable and
+            // gizmo-editable but is not scene content — Save captures only editor-authored entities, so
+            // the boot-time optional scene load never doubles these.
         }
     }
 

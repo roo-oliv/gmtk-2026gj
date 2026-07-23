@@ -45,18 +45,24 @@ session: new EditorSession())`. `GameRoot` gates it on `MONODREAMS_EDITOR=1` and
 Simplifications for our standalone: no menu UI, and no game-side `InputMappingSystem` (there are no
 gameplay keys to suppress) — the overlay's raw-keyboard shortcuts drive it directly.
 
-### Editor polish (follow-ups)
+### Editor host wiring — DONE (mirrors the Demos head)
 
-1. **Chrome layout / HiDPI.** The chrome text overlaps a little because we don't run the engine's
-   editor HiDPI + window-resize path (`EditorHiDpi.TryEnable`, `Window.AllowUserResizing`,
-   `ViewportManager.DevicePixelRatio`) that `Game1` applies on the first update + on resize. Port that
-   into `GameRoot` (desktop only) for crisp, correctly-laid-out chrome at the real window size.
-2. **Save.** `projectContext` is null, so Save is disabled (load/edit work). To enable writing
-   `.mdscene` into the source tree, add a `game.mdproj` manifest (or set `MONODREAMS_PROJECT_ROOT`) and
-   pass `EditorProjectContext.Resolve(...)` to the overlay.
-3. **Gameplay under the editor.** When you add gameplay systems, wrap game-logic/physics/camera-follow
-   in `GatedSystem(child, EditTimeBehavior.Freeze)` so they freeze in Edit; keep render/input/cursor/
-   `HierarchySystem` ungated. The transport's Play button flips `RunMode` to run them in-editor.
+`GameRoot` now carries the full editor host wiring from `MonoDreams.Demos/Game1.cs`: first-update +
+on-resize `EditorHiDpi` (crisp chrome at device resolution on Retina, `ViewportManager.DevicePixelRatio`),
+`Window.AllowUserResizing` under the flag, `EditorRunFlag` (`--editor` or `MONODREAMS_EDITOR=1`),
+GraphicsDevice states, a resolved `EditorProjectContext` (via `Gmtk2026.Core/Content/game.mdproj` —
+**Save is enabled**, writing `Content/Levels/<id>.mdscene` into the source tree), and a seeded
+`EditorSession` (the boot tab is named `playground`). `EditorScreen` mirrors `DemoEditor`: PPMondwest
+chrome font, the engine's `DefaultEditorKeys` woven as `editor.keys` (with modal suppression), and the
+Load-time `BindScene` wiring (optional bound-scene load + Scenes catalog). Code-built demo content is
+deliberately NOT `SceneObjectComponent`-tagged (the Demos pattern) — Save captures only editor-authored
+entities, so the boot-time scene load never doubles the code-built props.
+
+### Editor follow-up
+
+- **Gameplay under the editor.** When you add gameplay systems, wrap game-logic/physics/camera-follow
+  in `GatedSystem(child, EditTimeBehavior.Freeze)` so they freeze in Edit; keep render/input/cursor/
+  `HierarchySystem` ungated. The transport's Play button flips `RunMode` to run them in-editor.
 
 ## 2. Dialogue (`dialogue`, YarnSpinner) — if you want branching dialogue
 

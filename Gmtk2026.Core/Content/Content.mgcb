@@ -33,6 +33,31 @@
 /processor:BitmapFontProcessor
 /build:Fonts/UAV-OSD-Sans-Mono-72-White-fnt.fnt
 
+# PPMondwest — the editor chrome font (same as the engine's Examples/Demos shells).
+
+#begin Fonts/PPMondwest-Regular.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyColor=255,0,255,255
+/processorParam:ColorKeyEnabled=True
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Fonts/PPMondwest-Regular.png
+
+#begin Fonts/PPMondwest-Regular-fnt.fnt
+/importer:BitmapFontImporter
+/processor:BitmapFontProcessor
+/build:Fonts/PPMondwest-Regular-fnt.fnt
+
+# The MonoDreams project manifest (bundled raw — read via TitleContainer; the editor resolves the
+# SOURCE copy for Save).
+
+#begin game.mdproj
+/copy:game.mdproj
+
 # Cursor textures (used by the editor's cursor pipeline). PNGs with alpha — no color key.
 
 #begin Mouse sprites/Triangle Mouse icon 1.png

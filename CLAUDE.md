@@ -34,8 +34,12 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   a HUD bitmap-font label). Copy `PlaygroundScreen` to make new game screens; register them in `GameRoot`.
 - **`Screens/EditorScreen.cs`** composes the full `EditorOverlay` (toolbar, gizmo, selection, undo/redo,
   inspector, panels, native `.mdscene` save/load) over a demo scene via two `EditorPipelineRegistrar`s,
-  mirroring the engine's `LevelSelectionScreen`. See `docs/NEXT-STEPS.md` for polish follow-ups
-  (HiDPI chrome, enabling Save, freezing gameplay with `GatedSystem` in Edit).
+  mirroring the engine's Demos host (`MonoDreams.Demos/DemoEditor.cs` + `Game1.cs`, local at
+  `../monodreams`): PPMondwest chrome font, `DefaultEditorKeys` as `editor.keys`, HiDPI + resizable
+  window in `GameRoot`, and a resolved project context (`Content/game.mdproj`) so **Save writes
+  `Content/Levels/<id>.mdscene` into the source tree**. Code-built screen content is NOT
+  `SceneObjectComponent`-tagged (Demos pattern) — only editor-authored entities serialize.
+  Remaining: freeze gameplay systems with `GatedSystem` in Edit once they exist (`docs/NEXT-STEPS.md`).
 
 ## Build & verify
 
