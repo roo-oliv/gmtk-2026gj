@@ -21,5 +21,25 @@
   <ItemGroup>
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4" />
     <PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.4" />
+    <!-- Content-pipeline extensions used by the shared Content.mgcb. MonoGame.Extended.Content.Pipeline
+         supplies the BitmapFontImporter/Processor; MonoGame.Framework.Content.Pipeline is MGCB's
+         desktop build-time framework. The content SOURCES live in Gmtk2026.Core/Content; this head
+         owns the desktop build (the web head builds the identical .mgcb for /platform:BlazorGL). -->
+    <PackageReference Include="MonoGame.Extended.Content.Pipeline" Version="4.1.0" />
+    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.4" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build the shared Content.mgcb (in Gmtk2026.Core) via MonoGame.Content.Builder.Task and copy
+         the XNB into this head's output Content/ dir. -->
+    <MonoGameContentReference Include="..\Gmtk2026.Core\Content\Content.mgcb">
+      <Link>Content\Content.mgcb</Link>
+    </MonoGameContentReference>
+  </ItemGroup>
+
+  <!-- MGCB runs out-of-process and does not inherit csproj references; surface the
+       BitmapFont content-pipeline DLL to it via /reference:. -->
+  <PropertyGroup>
+    <MonoGameMGCBAdditionalArguments>$(MonoGameMGCBAdditionalArguments) /reference:$(NuGetPackageRoot)monogame.extended.content.pipeline/4.1.0/tools/MonoGame.Extended.Content.Pipeline.dll</MonoGameMGCBAdditionalArguments>
+  </PropertyGroup>
 </Project>

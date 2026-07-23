@@ -56,15 +56,79 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="8.0.11" PrivateAssets="all" />
   </ItemGroup>
 
-  <!--
-    CONTENT BUILD (not wired here on purpose): this starter head boots the empty GameRoot, which loads
-    NO content, so it runs with no content pipeline. The MOMENT you `monodreams add` a module that builds
-    content for web (fonts via rendering-text, level-ldtk, dialogue/Yarn), this head needs KNI's web
-    content-build wiring — the desktop head's MonoGame.Content.Builder.Task has no web equivalent here.
-    The web recipe is non-trivial and OS-dependent (KNI's MGCB builder ships Windows-only native libs, so
-    macOS/Linux needs a FreeImage/freetype shim, plus per-backend /reference: dlls). Copy the working set
-    of targets from MonoDreams.Examples.Web.csproj (BuildWebContentPipelineDlls + PrepareKniContentNativeShim,
-    nkast.Xna.Framework.Content.Pipeline.Builder, KniContentReference) and read docs/web-targeting.md
-    ("Content build (the same .mgcb, two backends)") before adding a content-using module on web.
-  -->
+  <!-- =====================================================================================
+       Per-platform content build: the SAME Content.mgcb the desktop head builds with
+       MonoGame.Content.Builder.Task, here built for /platform:BlazorGL by the KNI builder.
+       We need only the Texture + BitmapFont importers (KNI.Extended.Content.Pipeline) — no LDtk,
+       no Yarn/engine importer — so this is a TRIMMED version of the Examples web recipe (the
+       BuildWebContentPipelineDlls target and its LDtk/engine /reference args are not needed).
+
+       macOS/Linux: the KNI builder package ships only Windows-native FreeImage/freetype, so the
+       TextureImporter throws DllNotFoundException there. The shim target below borrows the matching
+       macOS/Linux native libs from the desktop MonoGame MGCB tool (dotnet-mgcb 3.8.4, which is in
+       the NuGet cache after a desktop build) and runs the managed MGCB.dll via `dotnet`. Build the
+       desktop head at least once first so dotnet-mgcb 3.8.4 is cached. See docs/engine/web-targeting.md.
+       ===================================================================================== -->
+  <PropertyGroup>
+    <KniBuilderPkg>$(NuGetPackageRoot)nkast.xna.framework.content.pipeline.builder/4.2.9001</KniBuilderPkg>
+    <KniBuilderToolsDir>$(KniBuilderPkg)/tools</KniBuilderToolsDir>
+    <MonoGameMgcbToolDir>$(NuGetPackageRoot)dotnet-mgcb/3.8.4/tools/net8.0/any/runtimes/osx/native</MonoGameMgcbToolDir>
+    <MonoGameMgcbToolDirLinux>$(NuGetPackageRoot)dotnet-mgcb/3.8.4/tools/net8.0/any/runtimes/linux-x64/native</MonoGameMgcbToolDirLinux>
+    <!-- Run MGCB cross-platform via the managed entrypoint instead of the bundled Windows .exe. -->
+    <KniContentBuilderExe Condition="'$(OS)' != 'Windows_NT'">dotnet</KniContentBuilderExe>
+  </PropertyGroup>
+
+  <!-- The KNI content-builder + Extended pipeline are dev-time only (they run MGCB on the dev's
+       desktop); reference them for restore + tools but keep their assets out of the WASM bundle. -->
+  <ItemGroup>
+    <PackageReference Include="nkast.Xna.Framework.Content.Pipeline.Builder" Version="4.2.9001"
+                      ExcludeAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="KNI.Extended.Content.Pipeline" Version="6.0.0"
+                      ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <!-- Import the KNI content-builder targets (CollectContentReferences / RunContentBuilder /
+       IncludeContent). The .targets auto-glob **/*.mgcb under THIS project; ours lives in
+       Gmtk2026.Core, so we add it explicitly as a KniContentReference below. -->
+  <Import Project="$(KniBuilderPkg)/build/nkast.Xna.Framework.Content.Pipeline.Builder.targets"
+          Condition="Exists('$(KniBuilderPkg)/build/nkast.Xna.Framework.Content.Pipeline.Builder.targets')" />
+
+  <ItemGroup>
+    <!-- The shared Content.mgcb (lives in Gmtk2026.Core). The Link's directory name becomes the
+         ContentFolder, so output lands in wwwroot/Content/ for the BlazorGL platform. -->
+    <KniContentReference Include="..\Gmtk2026.Core\Content\Content.mgcb">
+      <Link>Content\Content.mgcb</Link>
+    </KniContentReference>
+  </ItemGroup>
+
+  <!-- Stage the cross-platform native libs + set the /reference: args before MGCB runs. -->
+  <Target Name="PrepareKniContentNativeShim" BeforeTargets="RunContentBuilder">
+    <PropertyGroup>
+      <_ExtendedPipelineDll>$(PkgKNI_Extended_Content_Pipeline)/lib/net8.0/KNI.Extended.Content.Pipeline.dll</_ExtendedPipelineDll>
+      <_ExtendedRuntimeDll>$(NuGetPackageRoot)kni.extended/6.0.0/lib/net8.0/KNI.Extended.dll</_ExtendedRuntimeDll>
+      <_AutofacDll>$(NuGetPackageRoot)autofac/5.2.0/lib/netstandard2.1/Autofac.dll</_AutofacDll>
+      <!-- Run the managed MGCB.dll on non-Windows; the .targets default is the Windows MGCB.exe. -->
+      <KniContentBuilderArguments Condition="'$(OS)' != 'Windows_NT'">"$(KniBuilderToolsDir)/MGCB.dll" /quiet /reference:"$(_ExtendedPipelineDll)"</KniContentBuilderArguments>
+      <KniContentBuilderArguments Condition="'$(OS)' == 'Windows_NT'">/quiet /reference:"$(_ExtendedPipelineDll)"</KniContentBuilderArguments>
+    </PropertyGroup>
+
+    <!-- The KNI builder's importer-dependency probing loads referenced assemblies from the tools
+         dir; stage KNI.Extended runtime + pipeline + Autofac there so the BitmapFont importer resolves. -->
+    <Copy SourceFiles="$(_ExtendedRuntimeDll)" DestinationFolder="$(KniBuilderToolsDir)"
+          SkipUnchangedFiles="true" Condition="Exists('$(_ExtendedRuntimeDll)')" />
+    <Copy SourceFiles="$(_ExtendedPipelineDll)" DestinationFolder="$(KniBuilderToolsDir)"
+          SkipUnchangedFiles="true" Condition="Exists('$(_ExtendedPipelineDll)')" />
+    <Copy SourceFiles="$(_AutofacDll)" DestinationFolder="$(KniBuilderToolsDir)"
+          SkipUnchangedFiles="true" Condition="Exists('$(_AutofacDll)')" />
+
+    <!-- macOS/Linux native-lib shim for the TextureImporter (FreeImage/freetype). The KNI builder
+         ships only Windows DLLs; borrow the matching native libs from the desktop MonoGame MGCB tool
+         (dotnet-mgcb), renamed to the names the KNI P/Invoke probes (FreeImage / freetype6). -->
+    <Copy SourceFiles="$(MonoGameMgcbToolDir)/libfreeimage.dylib" DestinationFiles="$(KniBuilderToolsDir)/FreeImage.dylib"
+          SkipUnchangedFiles="true" Condition="'$(OS)' != 'Windows_NT' AND Exists('$(MonoGameMgcbToolDir)/libfreeimage.dylib')" />
+    <Copy SourceFiles="$(MonoGameMgcbToolDir)/libfreetype.dylib" DestinationFiles="$(KniBuilderToolsDir)/freetype6.dylib"
+          SkipUnchangedFiles="true" Condition="'$(OS)' != 'Windows_NT' AND Exists('$(MonoGameMgcbToolDir)/libfreetype.dylib')" />
+    <Copy SourceFiles="$(MonoGameMgcbToolDirLinux)/libfreeimage.so" DestinationFiles="$(KniBuilderToolsDir)/FreeImage.so"
+          SkipUnchangedFiles="true" Condition="'$(OS)' != 'Windows_NT' AND Exists('$(MonoGameMgcbToolDirLinux)/libfreeimage.so')" />
+  </Target>
 </Project>

@@ -27,8 +27,10 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
 - **One draw component.** `DrawComponent` (Sprite/Text/NinePatch/Mesh) + `MasterRenderSystem` is
   the only renderer. Never call `SpriteBatch` outside the prep→master path; never add a parallel
   render/draw component.
-- **`GameRoot.cs`** (in Core) is the entry Game. It currently boots an empty world. Grow it by
-  building a `ScreenController` + an `IGameScreen` and registering module systems.
+- **`GameRoot.cs`** (in Core) is the entry Game: it builds a `ViewportManager` + `Camera` (virtual
+  res 1280x720), a `DefaultParallelRunner`, a `SpriteBatch`, and a `ScreenController`, then registers
+  and loads **`Screens/PlaygroundScreen.cs`** — the base screen (render pipeline + a world sprite + a
+  HUD bitmap-font label). Copy `PlaygroundScreen` to make new screens; register them in `GameRoot`.
 
 ## Build & verify
 
@@ -42,10 +44,13 @@ The platform backend is the global `$(MonoDreamsPlatform)` property (`desktop` d
 selected by the head, never baked into Core. The web head is excluded from the default `.sln`
 build on purpose (its property must be passed globally at restore).
 
-No content pipeline is wired yet — `GameRoot` loads no assets. The moment you add fonts
-(`rendering-text` in practice needs a bitmap font), audio files, or Yarn, you must wire the head's
-content build. On web this is non-trivial and OS-dependent — read `docs/engine/web-targeting.md`
-first.
+The content pipeline is wired for **both** heads: the shared `Gmtk2026.Core/Content/Content.mgcb`
+builds via `MonoGame.Content.Builder.Task` (desktop) and the KNI builder (web, with a macOS/Linux
+FreeImage/freetype shim). A bitmap font (`Fonts/UAV-OSD-Sans-Mono-72-White`) is bundled and loads at
+runtime. Add assets by dropping them under `Content/` + a `#begin … /build:` block in the `.mgcb`
+(bitmap fonts need the `BitmapFontImporter`, already `/reference:`-d). `MONODREAMS_SCREENSHOT=1` dumps
+frames to the debug dir. Build desktop once before web (the web content build borrows `dotnet-mgcb`
+native libs from the cache). Details: `docs/engine/web-targeting.md` and the two head csprojs.
 
 ## Installed modules
 

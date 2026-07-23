@@ -10,3 +10,6 @@ debug/
 
 # OS
 .DS_Store
+
+# Generated web content (KNI builder output; source lives in Gmtk2026.Core/Content/)
+Gmtk2026.Web/wwwroot/Content/

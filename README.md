@@ -6,13 +6,18 @@ engine — a code-first, ECS-pure 2D engine on top of MonoGame (desktop) and KNI
 > `Gmtk2026` is a placeholder name (it flows into the C# namespace and the three project
 > names). Rename it once the game has a real title — see *Renaming* below.
 
-Status: **fresh scaffold**. The game boots to an empty window (clears to cornflower blue) on
-both desktop and web. Everything from here is your gameplay code.
+Status: **foundation ready.** The content pipeline is wired for **both** desktop and web, a
+`ScreenController` architecture is in place, and a base `PlaygroundScreen` renders a world-space
+sprite (through the camera) + a bitmap-font HUD label — proving rendering, camera, text, and the
+content pipeline end-to-end. The native level-editor modules are installed + LDtk-free; composing
+the editor overlay over a screen is the next step (see [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md)).
 
 ## Prerequisites
 
 - **.NET 8 SDK** (8.0.400+).
 - For the web build only: the wasm workload — `dotnet workload install wasm-tools`.
+- Build the desktop head at least once before the web head — the web content build borrows the
+  MonoGame MGCB native libs (`dotnet-mgcb`) that the desktop build pulls into the NuGet cache.
 
 ## Build & run
 
@@ -29,6 +34,18 @@ dotnet build Gmtk2026.Web -p:MonoDreamsPlatform=web
 dotnet run   --project Gmtk2026.Web -p:MonoDreamsPlatform=web   # serves at http://localhost:5xxx
 ```
 
+Set `MONODREAMS_SCREENSHOT=1` to dump PNG frames of the base screen to the debug dir (a quick way
+to verify visuals headlessly).
+
+## Content pipeline
+
+The shared **`Gmtk2026.Core/Content/Content.mgcb`** is built by **both** heads: the desktop head via
+`MonoGame.Content.Builder.Task` (`/platform:DesktopGL`), the web head via the KNI builder
+(`/platform:BlazorGL`) with a macOS/Linux FreeImage/freetype shim (see `Gmtk2026.Web.csproj` and
+`docs/engine/web-targeting.md`). Add an asset by dropping it under `Gmtk2026.Core/Content/` and adding
+a `#begin … /build:` block to the `.mgcb` (bitmap fonts need `MonoGame.Extended`'s
+`BitmapFontImporter`, already wired). Currently bundled: one bitmap font (`Fonts/UAV-OSD-Sans-Mono-72-White`).
+
 ## Project layout
 
 A game is a **shared Core library + one head per platform** — the backend is chosen by the head,
@@ -37,10 +54,12 @@ never baked into Core (via the `$(MonoDreamsPlatform)` MSBuild property).
 ```
 Gmtk2026.sln
 Gmtk2026.Core/            ← shared game library — YOUR game code + the vendored engine
-  GameRoot.cs             ← the MonoGame Game; grow this (add screens/systems)
-  MonoDreams/<module>/    ← engine source you OWN (10 modules), each with docs/premises.md
-Gmtk2026.Desktop/         ← DesktopGL head (entry point only)
-Gmtk2026.Web/             ← BlazorGL/KNI head (Blazor WASM host)
+  GameRoot.cs             ← the MonoGame Game: ViewportManager + Camera + ScreenController
+  Screens/PlaygroundScreen.cs  ← base screen (render pipeline + sprite + text); copy to make more
+  Content/               ← Content.mgcb + assets (built by both heads)
+  MonoDreams/<module>/    ← engine source you OWN (12 modules), each with docs/premises.md
+Gmtk2026.Desktop/         ← DesktopGL head (entry point + desktop content build)
+Gmtk2026.Web/             ← BlazorGL/KNI head (WASM host + KNI content build)
 monodreams.json           ← records which engine modules are installed
 docs/engine/              ← copied engine docs (CORE_TENETS, web-targeting, index)
 ```

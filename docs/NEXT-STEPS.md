@@ -1,8 +1,16 @@
 # Next steps
 
-The project has the 12 installed modules (incl. the native `level-editor`) and verified an empty
-game boots on desktop and builds on web. This file records the LDtk decoupling that was done, and
-what remains to add.
+The project has the 12 installed modules (incl. the native `level-editor`), a working content
+pipeline on **both** desktop and web, a `ScreenController` architecture, and a base
+`PlaygroundScreen` that renders a sprite + bitmap-font text (verified running on desktop). This
+file records what was done and what remains.
+
+## THE next step: compose the editor overlay over a screen
+
+The editor modules are installed, LDtk-free, and building; content (a bitmap font) now loads. What
+remains is composing the `EditorOverlay` (or the editor systems directly) over a base screen like
+`PlaygroundScreen` and providing its chrome assets. See §1 below for the recipe. Because the content
+pipeline (§3) is now wired, the toolbar font + textures the chrome needs can be added to the `.mgcb`.
 
 ## 1. Native level editor (`level-editor`) — DONE (installed + LDtk-decoupled)
 
@@ -26,18 +34,25 @@ Since we own the source, the coupling was removed rather than satisfied. Exact c
 
 **If you ever `monodreams add level-loading` again from upstream, re-apply these three edits.**
 
-### Remaining: wire an actual editor screen (needs content)
+### Remaining: compose the editor over `PlaygroundScreen`
 
-The modules compile and instantiate; standing up a *usable* editor screen is game work:
+The modules compile and instantiate; standing up a *usable* editor is game work. The engine's
+intended path is the `EditorOverlay` (`MonoDreams/level-editor/Composition/EditorOverlay.cs`), a
+19-arg composition woven into a host screen's update/draw pipelines. The reference host screens are
+`MonoDreams.Examples.Core/Screens/LevelSelectionScreen.cs` (~530 lines) and `Game1.cs`'s boot
+(editor run flag, `EditorProjectContext`, `EditorSession`). Plan:
 
-1. Build a screen that registers the editor systems (`SelectionSystem`, `EditorModeToggleSystem`,
-   `EditorCommandSystem`, `SceneReaderSystem`, `GizmoSystem`, `ToolbarSystem`) `RunNormally` +
-   Edit-guarded, wraps game-logic/physics/camera-follow in `GatedSystem(child, EditTimeBehavior.Freeze)`,
-   and creates one shared `EditorHistory` + one `GizmoStateComponent` entity. Enter/exit Edit by
-   flipping `gameState.RunMode` (no screen swap). Reference: the engine's
-   `MonoDreams.Examples.Core/Screens/LevelEditorScreen.cs`.
-2. The **toolbar and gizmo need textures + a bitmap font** → that requires the content pipeline
-   (§3 below). Until content is wired, the editor systems run but have no chrome to draw.
+1. Extend `PlaygroundScreen` (or add an `EditorScreen`) to build the retained pipeline registries and
+   construct `new EditorOverlay(world, camera, layers, content, toolbarFont, graphicsDevice,
+   spriteBatch, viewportManager, input, debugDir, …, provideCursorPipeline: true, …)`, then weave its
+   systems (`OverlayPrep`, etc.) into the draw pipeline in the documented order.
+2. Wrap game-logic/physics/camera-follow in `GatedSystem(child, EditTimeBehavior.Freeze)`; keep
+   render/input/cursor/`HierarchySystem` ungated. Enter/exit Edit by flipping `gameState.RunMode`.
+3. **Chrome assets:** the toolbar/gizmo need a `BitmapFont` (we bundle `Fonts/UAV-OSD-Sans-Mono-72-White`)
+   + cursor/UI textures — add any missing textures to `Content/Content.mgcb` (§3, now wired). The engine
+   bundles reusable cursor/toolbar textures under the Examples content and `level-editor/Assets`.
+4. `GameRoot` can gate the editor on `MONODREAMS_EDITOR=1` (mirror `EditorRunFlag`) so a normal run
+   plays and an editor run boots into Edit.
 
 ## 2. Dialogue (`dialogue`, YarnSpinner) — if you want branching dialogue
 
@@ -48,17 +63,21 @@ web-conditioned, mirroring the engine csproj), then `monodreams add dialogue`, t
 `/reference:` to the game DLL per the module's post-install notes. Also needs a content build (see
 below).
 
-## 3. Content pipeline (needed by fonts, audio assets, dialogue)
+## 3. Content pipeline — DONE (desktop + web)
 
-`GameRoot` currently loads no content, so no `.mgcb` is wired. The first real asset changes that:
+`Gmtk2026.Core/Content/Content.mgcb` is built by both heads and a bitmap font loads at runtime
+(verified). To add assets, drop the file under `Gmtk2026.Core/Content/` and add a `#begin … /build:`
+block to the `.mgcb`:
 
-- **Desktop:** the head already has `MonoGame.Content.Builder.Task`; add a
-  `Content/Content.mgcb` with a `MonoGameContentReference` build action and your asset entries.
-- **Web:** deliberately not wired by the scaffold — the KNI web content build is OS-dependent
-  (native-lib shim on macOS/Linux, per-backend `/reference:` dlls). Copy the working targets from
-  the engine's `MonoDreams.Examples.Web.csproj` and read `docs/engine/web-targeting.md` first.
-- **Text needs a font:** `rendering-text` renders `BitmapFont` (MonoGame.Extended) — you must add
-  a font asset + build it before any text draws.
+- **Desktop:** `MonoGame.Content.Builder.Task` + a `MonoGameContentReference` to the `.mgcb`, with
+  `/reference:` to `MonoGame.Extended.Content.Pipeline.dll` for the `BitmapFontImporter`
+  (in `Gmtk2026.Desktop.csproj`).
+- **Web:** the KNI builder (`/platform:BlazorGL`) via `KniContentReference`, with a macOS/Linux
+  FreeImage/freetype shim borrowed from `dotnet-mgcb` and `/reference:` to
+  `KNI.Extended.Content.Pipeline.dll` (in `Gmtk2026.Web.csproj`; build desktop once first so
+  `dotnet-mgcb` is cached). See `docs/engine/web-targeting.md`.
+- **Audio assets** (`.wav`/`.ogg`) use the built-in `SoundEffectProcessor` (no extra `/reference:`).
+- **Dialogue/Yarn** would additionally need the content-pipeline packages from §2.
 
 ## 4. Web audio gotcha
 
