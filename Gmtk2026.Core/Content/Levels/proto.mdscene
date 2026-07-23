@@ -1,0 +1,4108 @@
+{
+  "version": 3,
+  "layers": [
+    {
+      "name": "Cursor",
+      "depth": [
+        1,
+        1
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Sprites",
+      "depth": [
+        0.5,
+        0.5
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Background",
+      "depth": [
+        0,
+        0
+      ],
+      "ySorted": false
+    }
+  ],
+  "sources": [],
+  "entities": [
+    {
+      "id": 0,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            32,
+            800
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "LeftWall"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            32,
+            800
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            16,
+            -400
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 1,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            868,
+            64
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Ground1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            868,
+            64
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            466,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            160,
+            16
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Pit1Slab"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            160,
+            16
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            980,
+            -8
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            146,
+            24
+          ],
+          "activeLayers": [
+            1
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Thorn",
+          "name": "Pit1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            152,
+            30
+          ],
+          "color": "xjxK/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.5,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            980,
+            -31
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.Hazard": {}
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            840,
+            64
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Ground2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            840,
+            64
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1480,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            180,
+            16
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Pit2Slab"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            180,
+            16
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1990,
+            -8
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            166,
+            24
+          ],
+          "activeLayers": [
+            1
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Thorn",
+          "name": "Pit2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            172,
+            30
+          ],
+          "color": "xjxK/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.5,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1990,
+            -31
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.Hazard": {}
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            2320,
+            64
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Ground3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            2320,
+            64
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3240,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            200,
+            16
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Pit3Slab"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            200,
+            16
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4500,
+            -8
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            186,
+            24
+          ],
+          "activeLayers": [
+            1
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Thorn",
+          "name": "Pit3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            192,
+            30
+          ],
+          "color": "xjxK/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.5,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4500,
+            -31
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.Hazard": {}
+      }
+    },
+    {
+      "id": 10,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            60,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Pit3Stone"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            60,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4500,
+            -128
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 11,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            700,
+            64
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Ground4"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            700,
+            64
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4950,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 12,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            160,
+            16
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Pit4Slab"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            160,
+            16
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5380,
+            -8
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 13,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            146,
+            24
+          ],
+          "activeLayers": [
+            1
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Thorn",
+          "name": "Pit4"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            152,
+            30
+          ],
+          "color": "xjxK/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.5,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5380,
+            -31
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.Hazard": {}
+      }
+    },
+    {
+      "id": 14,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            908,
+            64
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "Ground5"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            908,
+            64
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5914,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 15,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            32,
+            800
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "RightWall"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            32,
+            800
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            6384,
+            -400
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 16,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            140,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatA1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            140,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            570,
+            -148
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 17,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            140,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatA2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            140,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            770,
+            -248
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 18,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatB1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1225,
+            -168
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 19,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatB2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1475,
+            -268
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 20,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatB3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1725,
+            -368
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 21,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            140,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatB4"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            140,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1490,
+            -468
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 22,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            140,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatB5"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            140,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1720,
+            -568
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 23,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatC1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2275,
+            -188
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 24,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatC2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2525,
+            -308
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 25,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            60,
+            96
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "ArenaPillarL"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            60,
+            96
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2980,
+            -112
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 26,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            60,
+            96
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "ArenaPillarR"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            60,
+            96
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3430,
+            -112
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 27,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            40,
+            736
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "BossGate",
+          "name": "BossGate"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            40,
+            736
+          ],
+          "color": "qHa6/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.6,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3580,
+            -432
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.Gate": {}
+      }
+    },
+    {
+      "id": 28,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatD1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3875,
+            -168
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 29,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatD2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4125,
+            -288
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 30,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatE1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4875,
+            -188
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 31,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatE2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5125,
+            -288
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 32,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatF1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5675,
+            -168
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 33,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatF2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5925,
+            -268
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 34,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            150,
+            24
+          ],
+          "activeLayers": [
+            0,
+            4
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Solid",
+          "name": "PlatF3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            150,
+            24
+          ],
+          "color": "YHCQ/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.45,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            6175,
+            -368
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 35,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            350,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 36,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot02"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            760,
+            -271
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 37,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot03"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1180,
+            -191
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 38,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot04"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1460,
+            -291
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 39,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot05"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1710,
+            -591
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 40,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1550,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 41,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2150,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 42,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot08"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2260,
+            -211
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 43,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot09"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2510,
+            -331
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 44,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot10"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2900,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 45,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot11"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3480,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 46,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot12"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3700,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 47,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot13"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3860,
+            -191
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 48,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot14"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4110,
+            -311
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 49,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot15"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4900,
+            -75
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 50,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot16"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4860,
+            -211
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 51,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot17"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5910,
+            -291
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 52,
+      "components": {
+        "core.EntityInfo": {
+          "type": "ChestSpot",
+          "name": "Spot18"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            22
+          ],
+          "color": "lpik/w==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.55,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            6160,
+            -391
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.ChestSpawn": {}
+      }
+    },
+    {
+      "id": 53,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            600,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 54,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1300,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 55,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1750,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 56,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk4"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2400,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 57,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk5"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3900,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 58,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk6"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4800,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 59,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Walk7"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5700,
+            -78
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "walker"
+        }
+      }
+    },
+    {
+      "id": 60,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Fly1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            980,
+            -360
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "flyer"
+        }
+      }
+    },
+    {
+      "id": 61,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Fly2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1550,
+            -520
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "flyer"
+        }
+      }
+    },
+    {
+      "id": 62,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Fly3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2650,
+            -420
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "flyer"
+        }
+      }
+    },
+    {
+      "id": 63,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Fly4"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4500,
+            -380
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "flyer"
+        }
+      }
+    },
+    {
+      "id": 64,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Fly5"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            5850,
+            -460
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "flyer"
+        }
+      }
+    },
+    {
+      "id": 65,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Lunge1"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            2700,
+            -79
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "lunger"
+        }
+      }
+    },
+    {
+      "id": 66,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Lunge2"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            4250,
+            -79
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "lunger"
+        }
+      }
+    },
+    {
+      "id": 67,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "Lunge3"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            6000,
+            -79
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "lunger"
+        }
+      }
+    },
+    {
+      "id": 68,
+      "components": {
+        "core.EntityInfo": {
+          "type": "EnemySpawn",
+          "name": "WorldBoss"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            18,
+            18
+          ],
+          "color": "HiAoPA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            3200,
+            -92
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.EnemySpawn": {
+          "kind": "boss"
+        }
+      }
+    },
+    {
+      "id": 69,
+      "components": {
+        "core.EntityInfo": {
+          "type": "PlayerSpawn",
+          "name": "Spawn"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            26,
+            36
+          ],
+          "color": "KCgoKA==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.3,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            120,
+            -100
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.PlayerSpawn": {}
+      }
+    },
+    {
+      "id": 70,
+      "components": {
+        "core.BoxCollider": {
+          "size": [
+            80,
+            240
+          ],
+          "activeLayers": [
+            2
+          ],
+          "passive": true,
+          "enabled": true
+        },
+        "core.EntityInfo": {
+          "type": "Exit",
+          "name": "WorldExit"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "Textures/pixel",
+          "source": [
+            0,
+            0,
+            4,
+            4
+          ],
+          "size": [
+            80,
+            240
+          ],
+          "color": "ZbiD0g==",
+          "origin": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.4,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            6290,
+            -184
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        },
+        "gmtk.Goal": {}
+      }
+    },
+    {
+      "id": 71,
+      "components": {
+        "core.Camera": {
+          "zoom": 1
+        },
+        "core.EntityInfo": {
+          "type": "Camera"
+        },
+        "core.Transform": {
+          "position": [
+            120,
+            -100
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -19,6 +19,7 @@ using MonoDreams.System;
 using MonoDreams.System.Cursor;
 using MonoDreams.System.Debug;
 using MonoDreams.System.Draw;
+using Gmtk2026.Gameplay;
 
 namespace Gmtk2026.Screens;
 
@@ -35,9 +36,10 @@ namespace Gmtk2026.Screens;
 /// </summary>
 public sealed class EditorScreen : IGameScreen
 {
-    /// <summary>The scene id this screen edits/saves (Save targets &lt;levelsDir&gt;/playground.mdscene
-    /// when a project root is resolved).</summary>
-    public const string SceneId = "playground";
+    /// <summary>The scene id this screen edits/saves (Save targets &lt;levelsDir&gt;/proto.mdscene
+    /// when a project root is resolved) — the SAME scene <see cref="GameplayScreen"/> boots, so the
+    /// editor authors the level the game plays.</summary>
+    public const string SceneId = GameplayScreen.SceneId;
 
     private readonly Game _game;
     private readonly GraphicsDevice _graphicsDevice;
@@ -54,7 +56,6 @@ public sealed class EditorScreen : IGameScreen
     private readonly EditorPipelineRegistrar _updatePipeline = new();
     private readonly EditorPipelineRegistrar _drawPipeline = new();
     private EditorOverlay _editor = null!;
-    private Texture2D? _pixel;
 
     /// <summary>Depth bands for this screen (first = front). Used by the Y-sort + selection picking.</summary>
     public enum DrawLayer
@@ -128,6 +129,9 @@ public sealed class EditorScreen : IGameScreen
         // Inspector owns the keys, the editor keyboard stands down.
         keys.ShouldSuppressInput = () =>
             _editor.Dialog.IsOpen || _editor.Menu.IsOpen || _editor.Modal.IsActive || _editor.InspectorOwnsKeyboard;
+        // The game's scene-authored components (handles, thorns, spawn, goal) must round-trip through
+        // the editor's serializer — registration before the first scene load, which happens in Load().
+        _editor.Registry.RegisterGameComponents();
         if (_editor.HasEditorOpPlan) cursorInputSystem.SkipHardwareRead = true;
 
         var hierarchySystem = new HierarchySystem(_world);
@@ -251,47 +255,12 @@ public sealed class EditorScreen : IGameScreen
                     $"Project root: {(_projectContext is { Resolved: true } ? _projectContext.ProjectRoot : "(unresolved — Save disabled)")}.");
     }
 
-    /// <summary>Builds the editable demo scene: a few colored sprites tagged as scene objects so the
-    /// editor can select, move (gizmo), and serialize them. Cleared + rebuilt on editor Restart.</summary>
+    /// <summary>The screen's code-built content — none. The proto level is pure scene content
+    /// (loaded from <c>Content/Levels/proto.mdscene</c>); the gameplay screen's player/HUD are
+    /// deliberately not composed here yet (gameplay systems land in this screen gated with
+    /// <c>GatedSystem(Freeze)</c> in a later pass — see docs/NEXT-STEPS.md).</summary>
     private void CreateDemoScene()
     {
-        _pixel ??= CreatePixel();
-
-        (Vector2 pos, Color color, string name)[] props =
-        {
-            (new Vector2(-260, -60), new Color(90, 140, 220), "BlueBox"),
-            (new Vector2(-40, 20), new Color(220, 150, 90), "OrangeBox"),
-            (new Vector2(180, -100), new Color(120, 200, 130), "GreenBox"),
-        };
-
-        var spriteDepth = _layers.GetDepth(DrawLayer.Sprites);
-        foreach (var (pos, color, name) in props)
-        {
-            var e = _world.CreateEntity();
-            e.Set(new EntityInfoComponent(name));
-            e.Set(new TransformComponent(pos));
-            e.Set(new SpriteInfoComponent
-            {
-                SpriteSheet = _pixel,
-                Source = new Rectangle(0, 0, 1, 1),
-                Size = new Vector2(120, 120),
-                Color = color,
-                Target = RenderTargetID.Main,
-                LayerDepth = spriteDepth,
-            });
-            e.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
-            e.Set<VisibleComponent>();
-            // NOT SceneObjectComponent-tagged (the Demos pattern): code-built content is selectable and
-            // gizmo-editable but is not scene content — Save captures only editor-authored entities, so
-            // the boot-time optional scene load never doubles these.
-        }
-    }
-
-    private Texture2D CreatePixel()
-    {
-        var px = new Texture2D(_graphicsDevice, 1, 1);
-        px.SetData(new[] { Color.White });
-        return px;
     }
 
     public void Dispose()
@@ -299,7 +268,6 @@ public sealed class EditorScreen : IGameScreen
         UpdateSystem.Dispose();
         DrawSystem.Dispose();
         foreach (var rt in _renderTargets.Values) rt.Dispose();
-        _pixel?.Dispose();
         _world.Dispose();
         GC.SuppressFinalize(this);
     }

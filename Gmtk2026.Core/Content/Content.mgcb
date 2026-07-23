@@ -94,3 +94,21 @@
 /build:Mouse sprites/Catpaw Mouse icon.png
 #begin ./Levels/playground.mdscene
 /copy:./Levels/playground.mdscene
+
+# White utility texture — the prototype's only sprite (every entity is a tinted quad of it).
+
+#begin Textures/pixel.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Textures/pixel.png
+
+#begin Levels/proto.mdscene
+/copy:Levels/proto.mdscene
+#begin ./Prefabs/ground.mdprefab
+/copy:./Prefabs/ground.mdprefab

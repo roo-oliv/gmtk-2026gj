@@ -1,6 +1,9 @@
 bin/
 obj/
-debug/
+# Runtime debug output (Logger/screenshots) lands in <basedir>/debug — only ignore a ROOT-level
+# debug/ dir, never nested ones: `debug/` unanchored also swallowed the vendored
+# Gmtk2026.Core/MonoDreams/debug MODULE (which is why it went missing from the repo).
+/debug/
 *.user
 
 # IDE / editor

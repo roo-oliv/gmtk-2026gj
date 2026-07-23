@@ -33,6 +33,7 @@ public class GameRoot : Game
     /// <summary>Screen ids registered with the <see cref="ScreenController"/>.</summary>
     public static class Screen
     {
+        public const string Gameplay = "Gameplay";
         public const string Playground = "Playground";
         public const string Editor = "Editor";
     }
@@ -142,9 +143,12 @@ public class GameRoot : Game
         }
         else
         {
+            _screenController.RegisterScreen(Screen.Gameplay,
+                () => new GameplayScreen(this, GraphicsDevice, _viewportManager, _camera, _spriteBatch, _runner, Content),
+                new ScreenInfo("Gameplay", GameplayScreen.SceneId));
             _screenController.RegisterScreen(Screen.Playground,
                 () => new PlaygroundScreen(GraphicsDevice, _viewportManager, _camera, _spriteBatch));
-            _screenController.LoadScreen(Screen.Playground);
+            _screenController.LoadScreen(Screen.Gameplay);
         }
 
         base.Initialize();

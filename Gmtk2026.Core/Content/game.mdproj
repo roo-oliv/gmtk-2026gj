@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "startScene": "playground",
+  "startScene": "proto",
   "levelsDir": "Levels",
   "assetRoots": []
 }
