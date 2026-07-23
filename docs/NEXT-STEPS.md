@@ -5,12 +5,13 @@ pipeline on **both** desktop and web, a `ScreenController` architecture, and a b
 `PlaygroundScreen` that renders a sprite + bitmap-font text (verified running on desktop). This
 file records what was done and what remains.
 
-## THE next step: compose the editor overlay over a screen
+## Status: editor composed and running
 
-The editor modules are installed, LDtk-free, and building; content (a bitmap font) now loads. What
-remains is composing the `EditorOverlay` (or the editor systems directly) over a base screen like
-`PlaygroundScreen` and providing its chrome assets. See §1 below for the recipe. Because the content
-pipeline (§3) is now wired, the toolbar font + textures the chrome needs can be added to the `.mgcb`.
+The full `EditorOverlay` is composed over `Screens/EditorScreen.cs` and verified running on desktop
+(`MONODREAMS_EDITOR=1`): toolbar, transform gizmo, selection, undo/redo, inspector, systems panel,
+context menu, viewport tabs, status bar, and native `.mdscene` load — all 35 systems woven through
+the two `EditorPipelineRegistrar`s, over a demo scene of three selectable/movable sprites. Both heads
+build. What remains is polish (below) and building the actual game.
 
 ## 1. Native level editor (`level-editor`) — DONE (installed + LDtk-decoupled)
 
@@ -34,25 +35,28 @@ Since we own the source, the coupling was removed rather than satisfied. Exact c
 
 **If you ever `monodreams add level-loading` again from upstream, re-apply these three edits.**
 
-### Remaining: compose the editor over `PlaygroundScreen`
+### Done: how it's wired (for reference)
 
-The modules compile and instantiate; standing up a *usable* editor is game work. The engine's
-intended path is the `EditorOverlay` (`MonoDreams/level-editor/Composition/EditorOverlay.cs`), a
-19-arg composition woven into a host screen's update/draw pipelines. The reference host screens are
-`MonoDreams.Examples.Core/Screens/LevelSelectionScreen.cs` (~530 lines) and `Game1.cs`'s boot
-(editor run flag, `EditorProjectContext`, `EditorSession`). Plan:
+`EditorScreen` mirrors the reference (`MonoDreams.Examples.Core/Screens/LevelSelectionScreen.cs`):
+two `EditorPipelineRegistrar`s, a `DrawLayerMap`, Main/UI/HUD render targets, its own cursor pipeline,
+and `new EditorOverlay(world, camera, layers, content, chromeFont, gd, spriteBatch, viewport,
+new EditorInputBindings(), debugDir, requestExit, setOsCursorVisible, sceneId, projectContext: null,
+session: new EditorSession())`. `GameRoot` gates it on `MONODREAMS_EDITOR=1` and boots `RunMode.Edit`.
+Simplifications for our standalone: no menu UI, and no game-side `InputMappingSystem` (there are no
+gameplay keys to suppress) — the overlay's raw-keyboard shortcuts drive it directly.
 
-1. Extend `PlaygroundScreen` (or add an `EditorScreen`) to build the retained pipeline registries and
-   construct `new EditorOverlay(world, camera, layers, content, toolbarFont, graphicsDevice,
-   spriteBatch, viewportManager, input, debugDir, …, provideCursorPipeline: true, …)`, then weave its
-   systems (`OverlayPrep`, etc.) into the draw pipeline in the documented order.
-2. Wrap game-logic/physics/camera-follow in `GatedSystem(child, EditTimeBehavior.Freeze)`; keep
-   render/input/cursor/`HierarchySystem` ungated. Enter/exit Edit by flipping `gameState.RunMode`.
-3. **Chrome assets:** the toolbar/gizmo need a `BitmapFont` (we bundle `Fonts/UAV-OSD-Sans-Mono-72-White`)
-   + cursor/UI textures — add any missing textures to `Content/Content.mgcb` (§3, now wired). The engine
-   bundles reusable cursor/toolbar textures under the Examples content and `level-editor/Assets`.
-4. `GameRoot` can gate the editor on `MONODREAMS_EDITOR=1` (mirror `EditorRunFlag`) so a normal run
-   plays and an editor run boots into Edit.
+### Editor polish (follow-ups)
+
+1. **Chrome layout / HiDPI.** The chrome text overlaps a little because we don't run the engine's
+   editor HiDPI + window-resize path (`EditorHiDpi.TryEnable`, `Window.AllowUserResizing`,
+   `ViewportManager.DevicePixelRatio`) that `Game1` applies on the first update + on resize. Port that
+   into `GameRoot` (desktop only) for crisp, correctly-laid-out chrome at the real window size.
+2. **Save.** `projectContext` is null, so Save is disabled (load/edit work). To enable writing
+   `.mdscene` into the source tree, add a `game.mdproj` manifest (or set `MONODREAMS_PROJECT_ROOT`) and
+   pass `EditorProjectContext.Resolve(...)` to the overlay.
+3. **Gameplay under the editor.** When you add gameplay systems, wrap game-logic/physics/camera-follow
+   in `GatedSystem(child, EditTimeBehavior.Freeze)` so they freeze in Edit; keep render/input/cursor/
+   `HierarchySystem` ungated. The transport's Play button flips `RunMode` to run them in-editor.
 
 ## 2. Dialogue (`dialogue`, YarnSpinner) — if you want branching dialogue
 

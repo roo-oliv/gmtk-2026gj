@@ -32,3 +32,38 @@
 /importer:BitmapFontImporter
 /processor:BitmapFontProcessor
 /build:Fonts/UAV-OSD-Sans-Mono-72-White-fnt.fnt
+
+# Cursor textures (used by the editor's cursor pipeline). PNGs with alpha — no color key.
+
+#begin Mouse sprites/Triangle Mouse icon 1.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Mouse sprites/Triangle Mouse icon 1.png
+
+#begin Mouse sprites/Triangle Mouse icon 2.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Mouse sprites/Triangle Mouse icon 2.png
+
+#begin Mouse sprites/Catpaw Mouse icon.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Mouse sprites/Catpaw Mouse icon.png

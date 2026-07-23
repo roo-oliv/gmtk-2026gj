@@ -28,9 +28,14 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   the only renderer. Never call `SpriteBatch` outside the prep→master path; never add a parallel
   render/draw component.
 - **`GameRoot.cs`** (in Core) is the entry Game: it builds a `ViewportManager` + `Camera` (virtual
-  res 1280x720), a `DefaultParallelRunner`, a `SpriteBatch`, and a `ScreenController`, then registers
-  and loads **`Screens/PlaygroundScreen.cs`** — the base screen (render pipeline + a world sprite + a
-  HUD bitmap-font label). Copy `PlaygroundScreen` to make new screens; register them in `GameRoot`.
+  res 1280x720), a `DefaultParallelRunner`, a `SpriteBatch`, and a `ScreenController`. It gates on
+  `MONODREAMS_EDITOR=1`: set → **`Screens/EditorScreen.cs`** (the full editor overlay, `RunMode.Edit`);
+  unset → **`Screens/PlaygroundScreen.cs`** (the base game screen — render pipeline + a world sprite +
+  a HUD bitmap-font label). Copy `PlaygroundScreen` to make new game screens; register them in `GameRoot`.
+- **`Screens/EditorScreen.cs`** composes the full `EditorOverlay` (toolbar, gizmo, selection, undo/redo,
+  inspector, panels, native `.mdscene` save/load) over a demo scene via two `EditorPipelineRegistrar`s,
+  mirroring the engine's `LevelSelectionScreen`. See `docs/NEXT-STEPS.md` for polish follow-ups
+  (HiDPI chrome, enabling Save, freezing gameplay with `GatedSystem` in Edit).
 
 ## Build & verify
 

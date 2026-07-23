@@ -30,6 +30,7 @@ public class GameRoot : Game
     public static class Screen
     {
         public const string Playground = "Playground";
+        public const string Editor = "Editor";
     }
 
     private readonly GraphicsDeviceManager _graphics;
@@ -73,9 +74,22 @@ public class GameRoot : Game
         _runner = new DefaultParallelRunner(1);
         _screenController = new ScreenController(this, _runner, _viewportManager, _camera, _spriteBatch, Content);
 
-        _screenController.RegisterScreen(Screen.Playground,
-            () => new PlaygroundScreen(GraphicsDevice, _viewportManager, _camera, _spriteBatch));
-        _screenController.LoadScreen(Screen.Playground);
+        // MONODREAMS_EDITOR=1 boots the in-game level editor (Edit mode); otherwise the base game screen.
+        var editorEnabled = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_EDITOR") == "1";
+        if (editorEnabled)
+        {
+            _screenController.RegisterScreen(Screen.Editor,
+                () => new EditorScreen(this, GraphicsDevice, Content, _camera, _viewportManager, _spriteBatch));
+            _screenController.State.RunMode = RunMode.Edit;
+            Logger.Info("Editor run flag active (MONODREAMS_EDITOR=1): booting the editor overlay in Edit mode.");
+            _screenController.LoadScreen(Screen.Editor);
+        }
+        else
+        {
+            _screenController.RegisterScreen(Screen.Playground,
+                () => new PlaygroundScreen(GraphicsDevice, _viewportManager, _camera, _spriteBatch));
+            _screenController.LoadScreen(Screen.Playground);
+        }
 
         base.Initialize();
     }
