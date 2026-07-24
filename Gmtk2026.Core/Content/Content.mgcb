@@ -108,7 +108,5 @@
 /processorParam:TextureFormat=Color
 /build:Textures/pixel.png
 
-#begin Levels/proto.mdscene
-/copy:Levels/proto.mdscene
-#begin ./Prefabs/ground.mdprefab
-/copy:./Prefabs/ground.mdprefab
+#begin ./Levels/proto.mdscene
+/copy:./Levels/proto.mdscene

@@ -10,10 +10,58 @@
       "ySorted": false
     },
     {
-      "name": "Sprites",
+      "name": "Foreground",
+      "depth": [
+        0.875,
+        0.875
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Effects",
+      "depth": [
+        0.75,
+        0.75
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Characters",
+      "depth": [
+        0.625,
+        0.625
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Markers",
       "depth": [
         0.5,
         0.5
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Decor",
+      "depth": [
+        0.375,
+        0.375
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "Terrain",
+      "depth": [
+        0.25,
+        0.25
+      ],
+      "ySorted": false
+    },
+    {
+      "name": "BackDecor",
+      "depth": [
+        0.125,
+        0.125
       ],
       "ySorted": false
     },
@@ -91,68 +139,6 @@
       }
     },
     {
-      "id": 1,
-      "components": {
-        "core.BoxCollider": {
-          "size": [
-            868,
-            64
-          ],
-          "activeLayers": [
-            0,
-            4
-          ],
-          "passive": true,
-          "enabled": true
-        },
-        "core.EntityInfo": {
-          "type": "Solid",
-          "name": "Ground1"
-        },
-        "core.SpriteInfo": {
-          "assetKey": "Textures/pixel",
-          "source": [
-            0,
-            0,
-            4,
-            4
-          ],
-          "size": [
-            868,
-            64
-          ],
-          "color": "YHCQ/w==",
-          "origin": [
-            2,
-            2
-          ],
-          "offset": [
-            0,
-            0
-          ],
-          "target": 0,
-          "layerDepth": 0.45,
-          "ySortOffset": 0,
-          "ySortDepthBias": 0
-        },
-        "core.Transform": {
-          "position": [
-            466,
-            -32
-          ],
-          "rotation": 0,
-          "scale": [
-            1,
-            1
-          ],
-          "origin": [
-            0,
-            0
-          ]
-        }
-      }
-    },
-    {
       "id": 2,
       "components": {
         "core.BoxCollider": {
@@ -212,68 +198,6 @@
             0
           ]
         }
-      }
-    },
-    {
-      "id": 3,
-      "components": {
-        "core.BoxCollider": {
-          "size": [
-            146,
-            24
-          ],
-          "activeLayers": [
-            1
-          ],
-          "passive": true,
-          "enabled": true
-        },
-        "core.EntityInfo": {
-          "type": "Thorn",
-          "name": "Pit1"
-        },
-        "core.SpriteInfo": {
-          "assetKey": "Textures/pixel",
-          "source": [
-            0,
-            0,
-            4,
-            4
-          ],
-          "size": [
-            152,
-            30
-          ],
-          "color": "xjxK/w==",
-          "origin": [
-            2,
-            2
-          ],
-          "offset": [
-            0,
-            0
-          ],
-          "target": 0,
-          "layerDepth": 0.5,
-          "ySortOffset": 0,
-          "ySortDepthBias": 0
-        },
-        "core.Transform": {
-          "position": [
-            980,
-            -31
-          ],
-          "rotation": 0,
-          "scale": [
-            1,
-            1
-          ],
-          "origin": [
-            0,
-            0
-          ]
-        },
-        "gmtk.Hazard": {}
       }
     },
     {
@@ -4091,6 +4015,3662 @@
           "position": [
             120,
             -100
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 72,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            64,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 73,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Chest Open"
+        },
+        "core.SpriteAnimation": {
+          "frames": [
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/01.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/02.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/03.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/04.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/05.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/06.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/07.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/08.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/09.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Chest Open.anim/10.png",
+              "duration": 0
+            }
+          ],
+          "defaultFrameDuration": 0.12,
+          "loop": true,
+          "playing": true,
+          "speed": 1
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Chest Open.anim/01.png",
+          "source": [
+            0,
+            0,
+            64,
+            35
+          ],
+          "size": [
+            64,
+            35
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            672,
+            -96
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 74,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            32,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 75,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            96,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 76,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            128,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 77,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            160,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 78,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            192,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 79,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            224,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 80,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            256,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 81,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            288,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 82,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            320,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 83,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            352,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 84,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            384,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 85,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            416,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 86,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            448,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 87,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            480,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 88,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            512,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 89,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            544,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 90,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            576,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 91,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            608,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 92,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            640,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 93,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            672,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 94,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            704,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 95,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            736,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 96,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            768,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 97,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            800,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 98,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            832,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 99,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c01",
+          "source": [
+            32,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            864,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 100,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            864,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 101,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            736,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 102,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            544,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 103,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            352,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 104,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            224,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 105,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            96,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 106,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c06"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c06",
+          "source": [
+            192,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            32,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 107,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c07",
+          "source": [
+            224,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            64,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 108,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c07",
+          "source": [
+            224,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            192,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 109,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c07",
+          "source": [
+            224,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            384,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 110,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c07",
+          "source": [
+            224,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            608,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 111,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c07",
+          "source": [
+            224,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            768,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 112,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c07"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c07",
+          "source": [
+            224,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            832,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 113,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            800,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 114,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            576,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 115,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            416,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 116,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            256,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 117,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            128,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 118,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c10"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c10",
+          "source": [
+            320,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            288,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 119,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r00c10"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r00c10",
+          "source": [
+            320,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            448,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 120,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c09"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c09",
+          "source": [
+            288,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            480,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 121,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            512,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 122,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            320,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 123,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            160,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 124,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            704,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 125,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            672,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 126,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Terrain (32x32)#r01c01"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Terrain/Terrain (32x32).png#r01c01",
+          "source": [
+            32,
+            32,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.25,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            640,
+            -32
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 127,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Palm Tree"
+        },
+        "core.SpriteAnimation": {
+          "frames": [
+            {
+              "assetKey": "file:Art/Props/Palm Tree.anim/01.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Palm Tree.anim/02.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Palm Tree.anim/03.png",
+              "duration": 0
+            },
+            {
+              "assetKey": "file:Art/Props/Palm Tree.anim/04.png",
+              "duration": 0
+            }
+          ],
+          "defaultFrameDuration": 0.12,
+          "loop": true,
+          "playing": true,
+          "speed": 1
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Palm Tree.anim/01.png",
+          "source": [
+            0,
+            0,
+            64,
+            64
+          ],
+          "size": [
+            64,
+            64
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.375,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            64,
+            -128
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 128,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Spikes"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Spikes.png",
+          "source": [
+            0,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.375,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            896,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 129,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Spikes"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Spikes.png",
+          "source": [
+            0,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.375,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            928,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 130,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Spikes"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Spikes.png",
+          "source": [
+            0,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.375,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            960,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 131,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Spikes"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Spikes.png",
+          "source": [
+            0,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.375,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            992,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 132,
+      "components": {
+        "core.EntityInfo": {
+          "type": "Prop",
+          "name": "Spikes"
+        },
+        "core.SpriteInfo": {
+          "assetKey": "file:Art/Props/Spikes.png",
+          "source": [
+            0,
+            0,
+            32,
+            32
+          ],
+          "size": [
+            32,
+            32
+          ],
+          "color": "/////w==",
+          "origin": [
+            0,
+            0
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "target": 0,
+          "layerDepth": 0.375,
+          "ySortOffset": 0,
+          "ySortDepthBias": 0
+        },
+        "core.Transform": {
+          "position": [
+            1024,
+            -64
+          ],
+          "rotation": 0,
+          "scale": [
+            1,
+            1
+          ],
+          "origin": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": 133,
+      "components": {
+        "core.EntityInfo": {
+          "type": "TileGrid",
+          "name": "PaintGrid"
+        },
+        "core.TileGrid": {
+          "cellSize": 32,
+          "values": [
+            {
+              "id": 1,
+              "name": "Wall",
+              "color": "YHCQ/w==",
+              "activeLayers": [
+                0,
+                4
+              ],
+              "passive": true,
+              "entityType": "Solid",
+              "tilesetKey": "file:Art/Terrain/Terrain (32x32).png",
+              "tileSize": 32,
+              "autotileRules": "0:4,4 1:4,2 2:0,4 3:0,2 4:4,0 5:4,1 6:0,0 7:0,1 8:2,4 9:2,2 10:1,4 11:1,2 12:2,0 13:2,1 14:1,0|13,0 15:1,1|6,0|7,0",
+              "layerDepth": 0.25
+            },
+            {
+              "id": 2,
+              "name": "Spikes",
+              "color": "xjxK/w==",
+              "activeLayers": [
+                1
+              ],
+              "passive": true,
+              "entityType": "Thorn",
+              "tilesetKey": "file:Art/Props/Spikes.png",
+              "tileSize": 32,
+              "layerDepth": 0.375
+            }
+          ],
+          "cells": [
+            [
+              -1,
+              -11,
+              1
+            ],
+            [
+              0,
+              -11,
+              1
+            ],
+            [
+              -1,
+              -10,
+              1
+            ],
+            [
+              0,
+              -10,
+              1
+            ],
+            [
+              -1,
+              -9,
+              1
+            ],
+            [
+              0,
+              -9,
+              1
+            ],
+            [
+              -1,
+              -8,
+              1
+            ],
+            [
+              0,
+              -8,
+              1
+            ],
+            [
+              -1,
+              -7,
+              1
+            ],
+            [
+              0,
+              -7,
+              1
+            ],
+            [
+              -1,
+              -6,
+              1
+            ],
+            [
+              0,
+              -6,
+              1
+            ],
+            [
+              -1,
+              -5,
+              1
+            ],
+            [
+              0,
+              -5,
+              1
+            ],
+            [
+              7,
+              -5,
+              1
+            ],
+            [
+              -1,
+              -4,
+              1
+            ],
+            [
+              0,
+              -4,
+              1
+            ],
+            [
+              7,
+              -4,
+              1
+            ],
+            [
+              8,
+              -4,
+              1
+            ],
+            [
+              -1,
+              -3,
+              1
+            ],
+            [
+              0,
+              -3,
+              1
+            ],
+            [
+              7,
+              -3,
+              1
+            ],
+            [
+              8,
+              -3,
+              1
+            ],
+            [
+              9,
+              -3,
+              1
+            ],
+            [
+              -1,
+              -2,
+              1
+            ],
+            [
+              0,
+              -2,
+              1
+            ],
+            [
+              1,
+              -2,
+              1
+            ],
+            [
+              2,
+              -2,
+              1
+            ],
+            [
+              3,
+              -2,
+              1
+            ],
+            [
+              4,
+              -2,
+              1
+            ],
+            [
+              5,
+              -2,
+              1
+            ],
+            [
+              6,
+              -2,
+              1
+            ],
+            [
+              7,
+              -2,
+              1
+            ],
+            [
+              8,
+              -2,
+              1
+            ],
+            [
+              9,
+              -2,
+              1
+            ],
+            [
+              10,
+              -2,
+              1
+            ],
+            [
+              11,
+              -2,
+              1
+            ],
+            [
+              12,
+              -2,
+              1
+            ],
+            [
+              13,
+              -2,
+              1
+            ],
+            [
+              14,
+              -2,
+              1
+            ],
+            [
+              15,
+              -2,
+              1
+            ],
+            [
+              16,
+              -2,
+              1
+            ],
+            [
+              17,
+              -2,
+              1
+            ],
+            [
+              18,
+              -2,
+              1
+            ],
+            [
+              19,
+              -2,
+              1
+            ],
+            [
+              20,
+              -2,
+              1
+            ],
+            [
+              21,
+              -2,
+              1
+            ],
+            [
+              22,
+              -2,
+              1
+            ],
+            [
+              23,
+              -2,
+              1
+            ],
+            [
+              24,
+              -2,
+              1
+            ],
+            [
+              25,
+              -2,
+              1
+            ],
+            [
+              26,
+              -2,
+              1
+            ],
+            [
+              27,
+              -2,
+              1
+            ],
+            [
+              28,
+              -2,
+              2
+            ],
+            [
+              29,
+              -2,
+              2
+            ],
+            [
+              30,
+              -2,
+              2
+            ],
+            [
+              31,
+              -2,
+              2
+            ],
+            [
+              32,
+              -2,
+              2
+            ],
+            [
+              -1,
+              -1,
+              1
+            ],
+            [
+              0,
+              -1,
+              1
+            ],
+            [
+              1,
+              -1,
+              1
+            ],
+            [
+              2,
+              -1,
+              1
+            ],
+            [
+              3,
+              -1,
+              1
+            ],
+            [
+              4,
+              -1,
+              1
+            ],
+            [
+              5,
+              -1,
+              1
+            ],
+            [
+              6,
+              -1,
+              1
+            ],
+            [
+              7,
+              -1,
+              1
+            ],
+            [
+              8,
+              -1,
+              1
+            ],
+            [
+              9,
+              -1,
+              1
+            ],
+            [
+              10,
+              -1,
+              1
+            ],
+            [
+              11,
+              -1,
+              1
+            ],
+            [
+              12,
+              -1,
+              1
+            ],
+            [
+              13,
+              -1,
+              1
+            ],
+            [
+              14,
+              -1,
+              1
+            ],
+            [
+              15,
+              -1,
+              1
+            ],
+            [
+              16,
+              -1,
+              1
+            ],
+            [
+              17,
+              -1,
+              1
+            ],
+            [
+              18,
+              -1,
+              1
+            ],
+            [
+              19,
+              -1,
+              1
+            ],
+            [
+              20,
+              -1,
+              1
+            ],
+            [
+              21,
+              -1,
+              1
+            ],
+            [
+              22,
+              -1,
+              1
+            ],
+            [
+              23,
+              -1,
+              1
+            ],
+            [
+              24,
+              -1,
+              1
+            ],
+            [
+              25,
+              -1,
+              1
+            ],
+            [
+              26,
+              -1,
+              1
+            ],
+            [
+              27,
+              -1,
+              1
+            ],
+            [
+              28,
+              -1,
+              2
+            ],
+            [
+              29,
+              -1,
+              2
+            ],
+            [
+              30,
+              -1,
+              2
+            ],
+            [
+              31,
+              -1,
+              2
+            ],
+            [
+              32,
+              -1,
+              2
+            ],
+            [
+              9,
+              0,
+              1
+            ],
+            [
+              10,
+              0,
+              1
+            ],
+            [
+              11,
+              0,
+              1
+            ]
+          ]
+        },
+        "core.Transform": {
+          "position": [
+            0,
+            0
           ],
           "rotation": 0,
           "scale": [
