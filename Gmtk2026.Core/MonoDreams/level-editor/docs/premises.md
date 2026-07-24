@@ -2490,7 +2490,12 @@ one undo step. This is the plain embryo of the future scatter brush — no jitte
 is an ordinary `CreateEntityCommand` (auto-tagged `SceneObjectComponent`, sub-graph snapshot). A
 non-positive `StampSpacing` disables multi-stamp (a click still places one). Stamps that
 snap-collapse onto the previous position (snap on + spacing < grid) are skipped so identical props
-never stack in one cell; the last stamp is auto-selected on release. Any interruption of an open
+never stack in one cell; the last stamp is auto-selected on release. **Pixel-art wave:** with grid
+snap ON the stroke's spacing is `GridStep` itself (a drag paints tile-per-cell); a per-stroke
+visited set drops re-entered cells (a wiggling/back-tracking drag never doubles a stamp), and a
+CROSS-stroke duplicate guard skips a stamp whose cell already holds the identical prop (same asset
+label + snapped position + band depth — re-clicking a filled cell is a loud-logged no-op, the
+tile-painting convention). Any interruption of an open
 stroke (disarm, Escape/right-click, entering Play, dispose) **commits** it — the placed stamps are
 real edits, and an abandoned open transaction on the shared history would break the next
 `BeginTransaction`. Triggers (island §5.3) stay single-click, not multi-stamped.
@@ -2517,9 +2522,19 @@ A placed prop's `SpriteInfoComponent.AssetKey` may use the `file:` scheme
 texture is loaded at runtime — `Texture2D.FromStream` over `TitleContainer.OpenStream`, lazy and
 memoized per PNG (`FileAssetTextureLoader`) — from the gitignored asset drop folder
 (`Content/Island/`, copied raw to the output content dir; its committed `MANIFEST.md` names the
-packs). The catalog scan (`AssetCatalog.Scan`) reads **only** the directory listing + the
-`*.slices.json` sidecars, never a PNG (`TitleContainer` cannot enumerate, so the scan is
-host-filesystem — desktop-editor-first). A **missing file at load is a loud `Logger.Warning` plus
+packs). **Pixel-art wave:** the loader's content root may be an ABSOLUTE path (the SOURCE content
+tree — drop a PNG, press Refresh, place it, no rebuild); rooted paths open through direct file IO
+because `TitleContainer.OpenStream` refuses them by contract (relative roots keep the portable
+TitleContainer seam). An optional injected `resolveContentKey` serves NON-`file:` keys through the
+same loader (memoized, loud placeholder on failure) so mixed-key consumers — a prefab card whose
+dominant sprite uses an MGCB content key — resolve through ONE texture path. The catalog scan
+(`AssetCatalog.Scan`) reads **only** the directory listing + the
+`*.slices.json` sidecars — plus, pixel-art wave, a `(NxM)`-named sheet's 24-byte PNG IHDR header
+(dimensions only, never a decode) to auto-slice it into row-major `rRRcCC` cell regions (capped at
+`MaxAutoGridCells`; a sidecar overrides), and a `<name>.anim/` directory collapses its PNGs
+(natural-numeric order) into ONE animated entry (`AssetCatalogEntry.SequenceFrames` →
+`SpritePropFactory` adds a `core.SpriteAnimation`). `TitleContainer` cannot enumerate, so the scan
+is host-filesystem — desktop-editor-first. A **missing file at load is a loud `Logger.Warning` plus
 the shared visible magenta placeholder texture, never an invisible entity**. The region suffix
 identifies the palette entry only — loading always opens the base PNG and the region's `Source`
 rect is serialized on the sprite itself, so scenes survive sidecar changes. When art finalizes,
@@ -2629,7 +2644,10 @@ byte-stable" (`CanonicalJson`, reused to write the config).
 The palette's bottom strip renders each catalog entry as a fixed-size **card** — a lazily-loaded art
 **thumbnail** filling the top icon box, the **text label** on the bottom row (truncated with an
 ellipsis to the card width so it never bleeds into the neighbour; the label-only fallback when the
-texture is missing/magenta), and a small **band-chip badge** in the icon's top-right corner showing
+texture is missing/magenta; pixel-art wave: the CARD label is the shortest distinguishing string —
+a sliced/auto-grid region shows its region name alone, everything else its stem — because the old
+`folder/stem#region` truncated a tileset's cells into N identical labels; the full id stays on
+`AssetCatalogEntry.Label` for naming/ops), and a small **band-chip badge** in the icon's top-right corner showing
 the per-asset band mark (a band initial when marked, `-` when unmarked; click cycles it — see the
 resolution premise above). Cards flow left-to-right into a fixed-width grid inside
 `EditorChromeLayout.BottomBar` and scroll by **whole card rows** on the mouse wheel (scrolled-out rows
@@ -3369,7 +3387,12 @@ auto-numbered scene-unique instance id (`"evidence_01"`, `TriggerFactory.NextNam
 highest existing suffix, so numbering survives deletes). **No new component**: the trigger IS a
 passive collider + a serialized identity string, exactly what a game reaction system pattern-matches
 on (the in-repo `ZoneDialogueTriggerSystem` precedent — a collision message + a zone identity → a
-game reaction). It round-trips through the existing `EntityInfo` + `BoxCollider` serializers
+game reaction). **Pixel-art wave, two additive knobs on `TriggerType`:** `ActiveLayers` scopes the
+placed box's collision layers (null = the collider default; an EMPTY array is a pure MARKER — a box
+that collides with nothing, selectable in the editor, inert in play), and `Configure` is an optional
+game hook invoked on the freshly-built entity — the seam that attaches game components (a spawn
+marker, a gate flag) so one palette click authors a fully functional game object; it round-trips
+only if what it sets has registered serializers. It round-trips through the existing `EntityInfo` + `BoxCollider` serializers
 unchanged (the `Passive` flag already serialises); rename is editing the saved JSON (banked decision
 3 — no free-text widget). Placement rides the palette's Place mode (a "Triggers section" of the
 strip); the placed zone is centred on the click, auto-selected, and one `CreateEntityCommand` undo
@@ -3667,7 +3690,11 @@ PF-D surfaces the PF-C prefab core (above) as the designer workflow, over the PF
 viewport-context stack. Six moving parts, one mechanism each:
 
 - **The Prefabs shelf tab.** The bottom shelf's tab strip is now interactive (`Assets | Prefabs`,
-  OWNED by `PalettePlacementSystem` — the retired static tab left `EditorChromeBuilder`). The Prefabs
+  OWNED by `PalettePlacementSystem` — the retired static tab left `EditorChromeBuilder`). The ACTIVE
+  tab is part of the shelf's layout-cache key (pixel-art wave): a switch from ANY path — a mouse
+  click, the headless `panel:tab` op, a prefab flow — re-lays the shelf next Update; before this
+  the click handler alone invalidated, so a programmatic switch left the Assets chrome painted over
+  the Prefabs tab (cards built but parked, the "shelf shows nothing" symptom). The Prefabs
   tab lists `Content/Prefabs/*.mdprefab` (source-first via the overlay's injected `ListPrefabIds`; an
   unresolved project ⇒ an empty shelf + a message) as cards — a real art **thumbnail** when the prefab
   has a sprite, else an `EditorIcons.Prefab` glyph (a box/package), + the id label (PF-G — see "The
@@ -3855,6 +3882,140 @@ and the `PrefabShelf_ArmPrefab…` crosshair fallback).
 "Prefabs are LINKED instances … (PF-C)" (the `PrefabData` the resolver reads, the `CreateInstanceCommand`
 placement the ghost previews), "The palette lists assets as cards …" (the same thumbnail/texture path);
 rendering — "Layer depth ownership" (the ghost/crosshair are Main-target draws the real pipeline renders).
+
+## The Paint tab arms a tile-grid brush; the paint VIEW shows logical colored blocks; strokes are one undo step
+
+The bottom shelf's third tab (pixel-art wave) — **Paint** — lists the scene grid's
+`TilePaintValue`s as color-swatch cards (fill = the value's color) plus the **Eraser**; a card click
+arms `EditorToolMode.GroundPaint` with that value on the shared editor state
+(`GizmoStateComponent.PaintValue`). While armed, `TileGridPaintSystem` owns viewport presses: hold +
+drag paints every cell crossed (a fast drag INTERPOLATES the cell line so strokes never leave
+holes), each cell edit one `TileGridPaintCommand` in a coalescing transaction — release commits ONE
+undo step; undo/redo republish `NotifyChanged`, so the bake re-derives after either. The FIRST paint
+into a grid-less scene creates the one grid entity directly (named `PaintGrid`,
+`SceneObjectComponent`-tagged, values from the screen-supplied `createTileGrid` defaults) —
+deliberately not undoable (an empty grid is inert; threading entity re-creation through the stroke
+transaction would dangle its cell commands on redo). Painting in a prefab context is refused loud.
+The **paint view** (`Tile/TileGridOverlay`, emitted by `editor.overlayPrep` beneath the gizmos) is
+the toggle the workflow asked for: while the Paint tab is active (or the brush armed) every painted
+cell renders as a translucent quad in its value's color + a stronger brush-preview quad on the
+cursor cell (eraser reads warning-tinted); switch to the Assets tab and the logical blocks hide —
+the world shows exactly what the player sees (the baked autotiled art). Selection and the gizmo are
+dormant in GroundPaint (the `Place` precedent); Escape / right-click disarm; ops:
+`panel:tab paint`, `paint:<valueName>` / `paint:erase` / `paint:none`. **Shelf previews are LIVE**
+(same wave): an animation-folder asset card, the armed ghost, and a prefab card/ghost whose dominant
+sprite carries `core.SpriteAnimation` all cycle their frames on the shared clock (0.12s — the
+placed component's default), through the same memoized texture loader; and the toolbar **Refresh**
+now also re-skins every placed `file:` sprite in the world + re-bakes painted grids, so replacing a
+PNG updates palette, world, and terrain in one action (the Blender-material behavior).
+
+**Why:** this is the requested workflow — paint walls/spikes as colored logic, let rules pick the
+art and the bake derive the colliders, keep iteration one-action; one undo step per stroke matches
+every other editor drag.
+**Breaks:** a second Place-mode owner fights the palette (GroundPaint reuses the ONE modality);
+per-frame bakes during a stroke thrash thousands of entities (the debounce + the overlay's live
+cells are the answer); an un-interpolated drag leaves stroke holes at real mouse speeds; a paint
+view that never hides makes the authored art un-reviewable.
+**Tests:** none yet (verified by the Gmtk2026 paint-verification op runs — stroke/undo/redo bake
+counts, saved cells, the game-boot collision/hazard walk).
+**Depends on:** level-loading — "The paint grid is authored cells + values; everything
+visible/collidable is a bake product" (the data + bake this UX drives); this file — "The palette
+hold-drag multi-stamps…" (the stroke/transaction conventions), "Viewport presses belong to exactly
+one tool family…" (GroundPaint joins the modality), "The editor's panels…" (the shelf tab strip).
+
+## The layers wave: the Entities tree is the layers panel; the shelf and the brush follow the ACTIVE layer
+
+The band selector, the per-asset band chips, and the hardcoded Paint tab are RETIRED. The model
+(Figma/Aseprite/LDtk): the Entities panel lists SCENE LAYERS first (front-most on top), each row
+leading with three MESH glyph slots (`SystemsPanelLayout.LayerToggleRect`, `EditorIcons`): the
+ACTIVE radio (filled = placements + the brush target this layer), the visibility eye, and the
+padlock — the row BODY only selects (Inspector binding); active-ness and selection are separate
+axes (Blender's active dot). The panel's Entities tab carries a slim TOOLBAR band below the tabs:
+a **+ Add** button (the Add dropdown — Empty Entity / Entity Layer / Indexed Layer, the kind
+question answered at creation) and a **focus** (crosshair) button (`CameraNavSystem.FrameSelected`
+— centre the view on the selection, zoom kept; ops `view:selected`). Layer rows' entity menu keeps
+Rename Layer… (the name-modal machinery), Move Layer Up/Down (order swap), and — Indexed layers —
+Edit Autotile Rules…. PLACEMENT parents new props to the active layer (auto-creating "Layer 1" in
+a layer-less scene; a LOCKED active layer refuses placement loud) with `LayerDepth = 0.5` as the
+within-layer key; the PAINT BRUSH paints the active Indexed layer's grid (a legacy grid entity is
+upgraded on first paint); the SHELF shows the active Indexed layer's value cards + a trailing
+**"+ New" card** (create a paintable index in place — the palette is editable, `AddPaintValueCommand`)
+in place of the asset cards, so switching layers switches the palette (the LDtk per-layer palette)
+— and the colored paint VIEW lights up exactly while an Indexed layer is active or the brush is
+armed. Triggers/markers stay layer-less (gameplay, not draw order). **Restart is one-level
+undoable**: the transport snapshots the world before the teardown and pushes a
+`RestartUndoCommand` onto the cleared history (`PushApplied` — the restart already ran); Ctrl+Z
+restores the pre-restart world, edits included. The reference **grid fades by density**: a quieter
+base alpha, minors stepping toward invisible as their on-screen spacing shrinks, majors carrying
+the cadence at any zoom.
+
+**Why:** the active-layer model is the one every art tool teaches (paint/place onto what's
+selected); marking assets with bands was authoring state living OUTSIDE the scene.
+**Breaks:** a second placement-target mechanism (bands + layers) would desync what renders from
+what the panel shows; a Restart without the snapshot eats unsaved work.
+**Tests:** none yet (verified by the Gmtk2026 layers/rules/restart op runs + screenshots).
+**Depends on:** level-loading — "Scene layers are entities…" + "The paint grid is authored cells +
+values…"; this file — "The Paint tab arms a tile-grid brush…" (the brush this wave re-targets),
+"The editor's panels…" (the tree the layer rows join), "The transport's Restart rebuilds the
+scene…" (the snapshot this wave adds).
+
+## Workspaces: the window top bar hosts top-level views; Autotile Rules is a full workspace
+
+The window top bar's LEFT is the **workspace tab strip** (`WorkspaceTabStripSystem`,
+`EditorShellStateComponent.ActiveWorkspace` — the Blender workspace model): `[Level Editor]
+[Autotile Rules]`, with the general Undo/Redo/Refresh icon buttons right-anchored beside them
+(`EditorChromeLayout.TopBarRightRow`); the collider/vertex authoring verbs left the window bar for
+the entity menu's **Collider ▸** submenu (Add Box / Add Polygon / Add Vertex / Remove — selection
+tools live with the selection). The **Autotile Rules workspace** (`AutotileRuleEditorSystem`,
+`editor.rules`, gated on `ActiveWorkspace`) replaced the floating rules modal with a full pane
+disposition: LEFT — every grid-bearing layer's rule sets (one row per `TilePaintValue`, swatch +
+name, a `+ New Rule Set…` row per layer → the name dialog → `AddPaintValueCommand`); CENTER — the
+16 exposure cases as 3×3 neighborhood glyphs + assigned-tile art thumbnails, and a `View:
+Visual/DSL` toggle (the DSL is the same string, live-synced); RIGHT — the tileset binding (key +
+tile size + `Change Tileset…` → the filterable asset picker over the catalog's sheets →
+`rules-tileset:` pick) above the full sheet grid (cells shrink-to-fit, wheel-scrolled). **Edits
+are LIVE and undoable** — no Save/Cancel: every tile toggle / tileset pick pushes a
+`PaintValueEditCommand` (before/after by stable value id) through the ONE history; the bake
+re-skins on `NotifyChanged` and Ctrl+Z walks rules edits like any scene edit. While open the
+workspace owns the pointer BELOW the top bar (the tabs + Undo/Redo stay live) and ORs into the
+keyboard/shortcut suppression; it weaves AFTER `editor.contextMenu` so its own picker menu
+consumes clicks first. Ops: `workspace:*`, `rules:open/mode/value/case/tile/new/tileset/close`.
+
+**Why:** "rule sets need creating, tilesets need picking" outgrew a modal — a workspace gives the
+task its own panes (the user's ask); live+undoable beats Save/Cancel because the world re-skinning
+AS you click is the whole feedback loop, and the history already is the safety net.
+**Breaks:** a rules editor that edits a COPY of the grammar drifts from the bake's parser (both
+sides go through `TileGridBaking.ParseRules` / `SerializeRules`); a workspace that swallows
+top-bar clicks locks the user in (the surface starts BELOW the bar); value edits keyed by list
+INDEX corrupt the wrong set after add/remove (commands key by `TilePaintValue.Id`).
+**Tests:** none yet (verified by the Gmtk2026 run1/run3 op runs + screenshots).
+**Depends on:** this file — "The layers wave…" (the active-layer palette these rule sets belong
+to); level-loading — "The paint grid is authored cells + values…" (the bake the edits re-skin).
+
+## Screen-space (HUD) layers preview inside the camera frame while editing
+
+A `SceneLayerComponent.ScreenSpace` layer is a **grouping**, not a draw band: `SceneLayerSystem`
+excludes it from the band slicing, and the game's HUD pass renders its members exactly as
+authored (virtual-resolution coordinates, HUD target — the plain game is byte-identical). What
+changes is EDIT mode: `HudPreviewSystem` (`editor.hudPreview`, editor-composed only) re-projects
+the members INTO THE CAMERA ENTITY's frame — target flipped to Main, position mapped virtual → the
+camera frustum's world rect, text scale divided by the camera zoom, restored from a stash the
+moment Play starts (or the layer hides via its eye). The game screen creates the "HUD" layer in
+code (never serialized — no `SceneObjectComponent`; kept across Restart by the transport
+KeepAlive) and parents its code-built HUD texts, so the hierarchy reads like Blender collections:
+`HUD (hud)` over StatsHud/Clock/Inventory/Status/Hint. Screen-space layers are never the ACTIVE
+layer (the panel's heal skips them; the game creates the layer Locked).
+
+**Why:** in Edit the free view pans away while the HUD pass stays glued to the pane — the HUD read
+as chrome ("fixed over the editor viewer"); anchoring the preview to the camera entity shows it
+where the GAME will show it, inside the frustum glyph.
+**Breaks:** projecting without a stash compounds per frame (the stash is the authored truth,
+re-derived every frame); flipping the source `Target` without restoring breaks the real HUD pass
+on Play; slicing screen-space layers into the world band would move every world layer's depth
+when the HUD grouping appears.
+**Tests:** none yet (verified by the Gmtk2026 run2 op run — Edit preview in-frustum, Play normal).
+**Depends on:** level-loading — "Scene layers are entities…" (the layer entity this flags);
+rendering — the Main/HUD target split premises.
 
 ## See also
 

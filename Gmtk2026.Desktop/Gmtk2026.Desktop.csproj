@@ -37,6 +37,14 @@
     </MonoGameContentReference>
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The art drop folder (file: asset keys — see Content/Art/MANIFEST.md): copied raw beside the
+         executable so a run WITHOUT a resolved source tree (a packaged build) still finds the art.
+         Dev runs read the SOURCE Content/Art directly (live iteration; no rebuild), so this copy is
+         the fallback, not the loop. -->
+    <None Include="..\Gmtk2026.Core\Content\Art\**" LinkBase="Content\Art" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- MGCB runs out-of-process and does not inherit csproj references; surface the
        BitmapFont content-pipeline DLL to it via /reference:. -->
   <PropertyGroup>

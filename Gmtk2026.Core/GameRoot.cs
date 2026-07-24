@@ -35,7 +35,6 @@ public class GameRoot : Game
     {
         public const string Gameplay = "Gameplay";
         public const string Playground = "Playground";
-        public const string Editor = "Editor";
     }
 
     private readonly GraphicsDeviceManager _graphics;
@@ -124,32 +123,34 @@ public class GameRoot : Game
         _runner = new DefaultParallelRunner(1);
         _screenController = new ScreenController(this, _runner, _viewportManager, _camera, _spriteBatch, Content);
 
+        // The editor is the running GAME under a run configuration (CORE_TENETS §9) — one screen
+        // serves both modes. Under the flag it composes the EditorOverlay over the gameplay world
+        // (gameplay Freeze-gated, transport boots Paused); without it, the plain game.
+        EditorSession? session = null;
+        EditorProjectContext? projectContext = null;
         if (_editor)
         {
             // Resolve the versioned project (desktop-only): MONODREAMS_PROJECT_ROOT or a walk-up /
             // repo search for the source game.mdproj (the hint disambiguates ours). Save, the Scenes
             // panel, and the asset palette all key off this; unresolved disables Save loudly.
-            var projectContext = EditorProjectContext.Resolve("Gmtk2026.Core");
+            projectContext = EditorProjectContext.Resolve("Gmtk2026.Core");
             // The host-scoped editor session, seeded with the boot scene id so the boot tab is named.
-            var session = new EditorSession(EditorScreen.SceneId);
+            session = new EditorSession(GameplayScreen.SceneId);
+        }
 
-            _screenController.RegisterScreen(Screen.Editor,
-                () => new EditorScreen(this, GraphicsDevice, Content, _camera, _viewportManager,
-                    _spriteBatch, session, projectContext),
-                new ScreenInfo("Editor", EditorScreen.SceneId));
-            _screenController.State.RunMode = EditorRunFlag.InitialRunMode(true);
-            Logger.Info("Editor run flag active (--editor / MONODREAMS_EDITOR=1): booting the editor overlay in Edit mode.");
-            _screenController.LoadScreen(Screen.Editor);
-        }
-        else
+        _screenController.RegisterScreen(Screen.Gameplay,
+            () => new GameplayScreen(this, GraphicsDevice, _viewportManager, _camera, _spriteBatch, _runner,
+                Content, editorEnabled: _editor, session: session, projectContext: projectContext),
+            new ScreenInfo("Gameplay", GameplayScreen.SceneId));
+        _screenController.RegisterScreen(Screen.Playground,
+            () => new PlaygroundScreen(GraphicsDevice, _viewportManager, _camera, _spriteBatch));
+
+        if (_editor)
         {
-            _screenController.RegisterScreen(Screen.Gameplay,
-                () => new GameplayScreen(this, GraphicsDevice, _viewportManager, _camera, _spriteBatch, _runner, Content),
-                new ScreenInfo("Gameplay", GameplayScreen.SceneId));
-            _screenController.RegisterScreen(Screen.Playground,
-                () => new PlaygroundScreen(GraphicsDevice, _viewportManager, _camera, _spriteBatch));
-            _screenController.LoadScreen(Screen.Gameplay);
+            _screenController.State.RunMode = EditorRunFlag.InitialRunMode(true);
+            Logger.Info("Editor run flag active (--editor / MONODREAMS_EDITOR=1): booting the gameplay screen under the editor overlay, Paused.");
         }
+        _screenController.LoadScreen(Screen.Gameplay);
 
         base.Initialize();
     }

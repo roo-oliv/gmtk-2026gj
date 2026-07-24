@@ -14,8 +14,11 @@ using Gmtk2026.Gameplay.Systems;
 using MonoDreams.Component;
 using MonoDreams.Component.Collision;
 using MonoDreams.Component.Draw;
+using MonoDreams.Draw;
 using MonoDreams.Extensions.Monogame;
 using MonoDreams.Input;
+using MonoDreams.LevelEditor.Assets;
+using MonoDreams.LevelEditor.Component;
 using MonoDreams.LevelEditor.Composition;
 using MonoDreams.LevelEditor.Serialization;
 using MonoDreams.LevelEditor.System;
@@ -27,9 +30,11 @@ using MonoDreams.State;
 using MonoDreams.System;
 using MonoDreams.System.Camera;
 using MonoDreams.System.Collision;
+using MonoDreams.System.Cursor;
 using MonoDreams.System.Debug;
 using MonoDreams.System.Draw;
 using MonoDreams.System.Input;
+using MonoDreams.System.Level;
 using MonoDreams.System.Physics;
 
 namespace Gmtk2026.Screens;
@@ -40,18 +45,28 @@ namespace Gmtk2026.Screens;
 /// scene entities), builds the code-side player + HUD over it, and runs the loop: kill for coins →
 /// open chests → carry items (power up, speed down) → beat the clock to the exit; the boss at the
 /// world's center gates the way. The inventory menu (Tab) freezes the whole gated block — the
-/// strategic pause. Pipeline: input → menu → [paused-while-menu: movement → combat → AI → physics →
-/// sensors → economy] → clock/flow → commit → camera → HUD.
+/// strategic pause.
+///
+/// <para><b>The editor runs over THIS screen</b> (CORE_TENETS §9 — the editor is the running game
+/// under a run configuration, not a separate screen): under <c>MONODREAMS_EDITOR=1</c> the
+/// constructor composes the full <see cref="EditorOverlay"/> over this world and wraps the gameplay
+/// blocks in <c>Freeze</c> gates — Paused (<c>RunMode.Edit</c>) freezes the game for editing, the
+/// transport's ▶ Play runs the REAL game (player included) inside the inset viewport, and Restart
+/// rebuilds code content + reloads the scene. Both pipelines are ALWAYS built through the
+/// <see cref="EditorPipelineRegistrar"/> so the flagged and unflagged compositions cannot drift —
+/// with the flag off every gate passes through and the screen behaves exactly as before.</para>
 /// </summary>
 public sealed class GameplayScreen : IGameScreen
 {
-    /// <summary>The native scene this screen boots — the same id the editor screen binds, so the
+    /// <summary>The native scene this screen boots — and the id the editor overlay binds, so the
     /// in-game editor authors the world the game plays.</summary>
     public const string SceneId = "proto";
 
+    private readonly Game _game;
     private readonly GraphicsDevice _graphicsDevice;
     private readonly ViewportManager _viewportManager;
     private readonly Camera _camera;
+    private readonly ContentManager _content;
     private readonly World _world;
     private readonly RenderTarget2D _mainTarget;
     private readonly RenderTarget2D _hudTarget;
@@ -62,13 +77,28 @@ public sealed class GameplayScreen : IGameScreen
     private readonly BitmapFont _font;
     private readonly Texture2D _pixel;
 
+    private readonly bool _editorEnabled;
+    private readonly EditorSession? _session;
+    private readonly EditorProjectContext? _projectContext;
+    private readonly EditorPipelineRegistrar _updatePipeline = new();
+    private readonly EditorPipelineRegistrar _drawPipeline = new();
+    private EditorOverlay? _editor;
+    private readonly DrawLayerMap _layers;
+
     public GameplayScreen(Game game, GraphicsDevice graphicsDevice, ViewportManager viewportManager,
-        Camera camera, SpriteBatch spriteBatch, IParallelRunner runner, ContentManager content)
+        Camera camera, SpriteBatch spriteBatch, IParallelRunner runner, ContentManager content,
+        bool editorEnabled = false, EditorSession? session = null, EditorProjectContext? projectContext = null)
     {
+        _game = game;
         _graphicsDevice = graphicsDevice;
         _viewportManager = viewportManager;
         _camera = camera;
+        _content = content;
+        _editorEnabled = editorEnabled;
+        _session = session;
+        _projectContext = projectContext;
         _world = new World();
+        _layers = GameplayLayers.CreateMap();
 
         FinalDrawSystem.ClearColor = Palette.Background;
 
@@ -81,13 +111,11 @@ public sealed class GameplayScreen : IGameScreen
         _pixel = new Texture2D(graphicsDevice, 1, 1);
         _pixel.SetData(new[] { Color.White });
 
-        // Native scene reading: engine + game component serializers (a gmtk.* key in the file with
-        // no serializer registered fails loud on load — the intended contract).
-        var registry = new ComponentSerializerRegistry();
-        registry.RegisterEngineComponents();
-        registry.RegisterGameComponents();
-        var sceneReader = new SceneReaderSystem(
-            _world, new SceneSerializer(registry), content, ensureSingleCamera: true);
+        // Editor-authored content the GAME must understand: `file:` asset keys (drop-folder art —
+        // source-tree first in a dev run, bundled fallback) and linked prefab instances. The one
+        // texture loader/resolver serves the scene reader, the tile bake, and sprite animation.
+        var fileTextures = GameplayLayers.CreateFileTextureLoader(graphicsDevice, content);
+        var resolveTexture = GameplayLayers.CreateTextureResolver(content, fileTextures);
 
         // Detection must be constructed before the collider entities exist (its component-added
         // subscription auto-tags them) — Load() runs after this constructor, so we're safe.
@@ -98,9 +126,9 @@ public sealed class GameplayScreen : IGameScreen
 
         // Input replay (debug/input_replay.json in the debug dir): drives the action states instead
         // of keyboard+mouse and auto-exits on drain — the agent/CI way to verify gameplay.
-        var debugDirForReplay = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_DEBUG_DIR")
+        var debugDir = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_DEBUG_DIR")
             ?? PlatformServices.Current.CombinePath(PlatformServices.Current.BaseDirectory, "debug");
-        var replay = InputReplaySystem.TryLoad(debugDirForReplay, new Dictionary<string, AInputState>
+        var replay = InputReplaySystem.TryLoad(debugDir, new Dictionary<string, AInputState>
         {
             ["left"] = _inputs.Left,
             ["right"] = _inputs.Right,
@@ -115,52 +143,236 @@ public sealed class GameplayScreen : IGameScreen
         }, game);
         var inputSystem = new GameInputSystem(_inputs) { SkipHardwareRead = replay != null };
 
-        // The world block that the inventory menu freezes (time included).
-        var gameplayBlock = new PausableSystem(new SequentialSystem<GameState>(
-            new PlayerControlSystem(_world, _inputs, _tuning),
-            new AttackSystem(_world, _inputs, _tuning, _pixel),
-            new EnemyBehaviorSystem(_world, _tuning),
-            new TransformVelocitySystem(_world, runner),
-            detection,
-            new SolidCollisionResolutionSystem(_world),
-            new PlayerContactSystem(_world),
-            new EnemyContactSystem(_world, _tuning),
-            new HazardResponseSystem(_world, _tuning),
-            new ChestSystem(_world, _inputs, _tuning, _status, _pause),
-            new DroppedItemSystem(_world, _tuning, _status, _pause),
-            new HealBlobSystem(_world, _tuning),
-            new EnemySpawnSystem(_world, _pixel)), _pause);
-
-        UpdateSystem = new SequentialSystem<GameState>(
-            inputSystem,
-            replay ?? (ISystem<GameState>)new ActionSystem<GameState>(_ => { }),
-            sceneReader, // message-driven (LoadSceneRequest); per-frame Update is a no-op
-            new InventoryMenuSystem(_world, _inputs, _pause, _tuning, _status, _font),
-            gameplayBlock,
-            new WorldClockSystem(_world, _inputs, _pause, _tuning, _font),
-            new RunFlowSystem(_world, _inputs, _tuning, _pause, _status, _font),
-            new TransformCommitSystem(_world, runner),
-            new HierarchySystem(_world),
-            new CameraFollowSystem(_world),
-            new CameraSyncSystem(_world, camera),
-            new StatsHudSystem(_world, _font));
-
-        var debugDir = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_DEBUG_DIR")
-            ?? PlatformServices.Current.CombinePath(PlatformServices.Current.BaseDirectory, "debug");
-        var screenshotSystem = new ScreenshotCaptureSystem(graphicsDevice, captureIntervalSeconds: 0.5f, debugDir)
+        // The editor overlay over THIS world (editor runs only): the palette scans the SOURCE
+        // Content/Art tree when the project resolves, the overlay supplies the cursor pipeline this
+        // screen doesn't have, and the tile bake / scene reader are the overlay's own instances.
+        ISystem<GameState> sceneReader;
+        TileGridBakeSystem tileBake;
+        if (editorEnabled)
         {
-            IsEnabled = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCREENSHOT") == "1"
-        };
+            var chromeFont = content.Load<BitmapFont>("Fonts/PPMondwest-Regular-fnt");
+            var keys = new DefaultEditorKeys();
+            var sourceRoot = projectContext is { Resolved: true } ? projectContext.ProjectRoot : null;
+            var artRoot = sourceRoot != null
+                ? global::System.IO.Path.Combine(sourceRoot, GameplayLayers.ArtFolderName)
+                : global::System.IO.Path.Combine(PlatformServices.Current.BaseDirectory, content.RootDirectory,
+                    GameplayLayers.ArtFolderName);
+            var assetCatalog = AssetCatalog.Scan(artRoot, GameplayLayers.ArtFolderName);
+            var assetTextures = new FileAssetTextureLoader(graphicsDevice, sourceRoot ?? content.RootDirectory,
+                resolveContentKey: GameplayLayers.ContentKeyResolver(content));
 
-        DrawSystem = new SequentialSystem<GameState>(
-            new CullingSystem(_world, camera),
-            new SpritePrepSystem(_world, graphicsDevice, pixelPerfectRendering: false),
-            new TextPrepSystem(_world, pixelPerfectRendering: false),
-            new MasterRenderSystem(spriteBatch, graphicsDevice, _world, RenderTargetID.Main, _mainTarget, camera),
-            new MasterRenderSystem(spriteBatch, graphicsDevice, _world, RenderTargetID.HUD, _hudTarget),
-            new FinalDrawSystem(spriteBatch, graphicsDevice, viewportManager,
-                new List<RenderLayer> { RenderLayer.Main(_mainTarget), RenderLayer.HUD(_hudTarget) }),
-            screenshotSystem);
+            _editor = new EditorOverlay(
+                _world, camera, _layers, content, chromeFont, graphicsDevice, spriteBatch, viewportManager,
+                keys.Bindings,
+                debugDir,
+                requestExit: game.Exit,
+                setOsCursorVisible: visible => game.IsMouseVisible = visible,
+                provideCursorPipeline: true, // gameplay has no cursor pipeline of its own
+                sceneId: SceneId,
+                assetCatalog: assetCatalog,
+                triggerTypes: GameplayLayers.TriggerTypes(),
+                projectContext: projectContext,
+                session: session,
+                assetTextures: assetTextures,
+                createTileGrid: GameplayLayers.CreateTileGrid,
+                configureTileCollider: GameplayLayers.ConfigureTileCollider);
+            keys.ShouldSuppressInput = () =>
+                _editor.Dialog.IsOpen || _editor.Menu.IsOpen || _editor.Modal.IsActive
+                || _editor.RulesEditor.IsOpen || _editor.InspectorOwnsKeyboard;
+            _editor.Registry.RegisterGameComponents();
+            ApplyPixelArtDefaults();
+            _updatePipeline.Add("editor.keys", keys, EditTimeBehavior.RunNormally);
+
+            sceneReader = _editor.SceneReader;
+            tileBake = _editor.TileBake;
+
+            if (_editor.HasEditorOpPlan)
+            {
+                // The headless op channel injects the FULL cursor state at the end of each frame —
+                // both the hardware read AND the screen→world derivation must stand down.
+                if (_editor.CursorInput != null) _editor.CursorInput.SkipHardwareRead = true;
+                if (_editor.CursorPosition is CursorPositionSystem cursorPosition)
+                    cursorPosition.SkipDerivation = true;
+            }
+        }
+        else
+        {
+            // Native scene reading without the editor: engine + game component serializers (a
+            // gmtk.* key with no registered serializer fails loud on load — the intended contract),
+            // the prefab expander, and the file: texture loader.
+            var registry = new ComponentSerializerRegistry();
+            registry.RegisterEngineComponents();
+            registry.RegisterGameComponents();
+            var serializer = new SceneSerializer(registry);
+            var prefabSource = new PrefabFileSource(
+                content.RootDirectory, GameplayLayers.TryResolveProjectContext()).Resolve;
+            var prefabExpander = new PrefabExpander(serializer, prefabSource,
+                loadTexture: key => content.Load<Texture2D>(key),
+                fileTextureLoader: fileTextures.Load);
+            sceneReader = new SceneReaderSystem(
+                _world, serializer, content,
+                fileTextureLoader: fileTextures.Load,
+                prefabExpander: prefabExpander,
+                ensureSingleCamera: true);
+            tileBake = new TileGridBakeSystem(_world, resolveTexture, GameplayLayers.ConfigureTileCollider);
+        }
+
+        UpdateSystem = BuildUpdatePipeline(inputSystem, replay, sceneReader, tileBake, detection, runner, resolveTexture);
+        DrawSystem = BuildDrawPipeline(spriteBatch, graphicsDevice, camera, debugDir);
+
+        if (_editor != null)
+        {
+            _editor.BindPipelines(_updatePipeline, _drawPipeline);
+            EditorOverlay.LogComposition(nameof(GameplayScreen), _updatePipeline, _drawPipeline);
+        }
+    }
+
+    private ISystem<GameState> BuildUpdatePipeline(GameInputSystem inputSystem, ISystem<GameState>? replay,
+        ISystem<GameState> sceneReader, TileGridBakeSystem tileBake,
+        TransformCollisionDetectionSystem<CollisionMessage> detection, IParallelRunner runner,
+        Func<string, Texture2D?> resolveTexture)
+    {
+        var p = _updatePipeline;
+
+        p.Add("input", inputSystem, EditTimeBehavior.RunNormally);
+        if (replay != null) p.Add("input.replay", replay, EditTimeBehavior.RunNormally);
+        if (_editor?.CursorInput != null)
+            p.Add("cursorInput", _editor.CursorInput, EditTimeBehavior.RunNormally);
+
+        p.Add("sceneReader", sceneReader, EditTimeBehavior.RunNormally);
+        p.Add("logic.tileBake", tileBake, EditTimeBehavior.RunNormally);
+
+        if (_editor != null)
+        {
+            p.Add("editor.dialog", _editor.Dialog, EditTimeBehavior.RunNormally);
+            // The rules WORKSPACE weaves AFTER the context menu: while its tileset picker (a popup
+            // menu) is open, the menu consumes the click first — the workspace only swallows what
+            // reaches it (its own pane clicks + everything beneath).
+            p.Add("editor.contextMenu", _editor.Menu, EditTimeBehavior.RunNormally);
+            p.Add("editor.rules", _editor.RulesEditor, EditTimeBehavior.RunNormally);
+            p.Add("editor.shortcuts", _editor.Shortcuts, EditTimeBehavior.RunNormally);
+            p.Add("editor.modal", _editor.Modal, EditTimeBehavior.RunNormally);
+            p.Add("editor.commands", _editor.EditorCommands, EditTimeBehavior.RunNormally);
+            p.Add("editor.gizmo", _editor.Gizmo, EditTimeBehavior.RunNormally);
+            p.Add("editor.proxySync", _editor.ProxySync, EditTimeBehavior.RunNormally);
+        }
+
+        // The whole game simulation FREEZES in Edit (the CORE_TENETS interaction matrix): the menu,
+        // the pausable combat/physics block, the clock, and the run flow. In Play (the transport's
+        // ▶, or a plain run) they run exactly as before.
+        p.Add("logic.menu", new InventoryMenuSystem(_world, _inputs, _pause, _tuning, _status, _font),
+            EditTimeBehavior.Freeze);
+        p.Add("logic.game", new PausableSystem(new SequentialSystem<GameState>(
+                new PlayerControlSystem(_world, _inputs, _tuning),
+                new AttackSystem(_world, _inputs, _tuning, _pixel),
+                new EnemyBehaviorSystem(_world, _tuning),
+                new TransformVelocitySystem(_world, runner),
+                detection,
+                new SolidCollisionResolutionSystem(_world),
+                new PlayerContactSystem(_world),
+                new EnemyContactSystem(_world, _tuning),
+                new HazardResponseSystem(_world, _tuning),
+                new ChestSystem(_world, _inputs, _tuning, _status, _pause),
+                new DroppedItemSystem(_world, _tuning, _status, _pause),
+                new HealBlobSystem(_world, _tuning),
+                new EnemySpawnSystem(_world, _pixel),
+                new SpriteAnimationSystem(_world, resolveTexture)), _pause),
+            EditTimeBehavior.Freeze);
+        p.Add("logic.clock", new WorldClockSystem(_world, _inputs, _pause, _tuning, _font),
+            EditTimeBehavior.Freeze);
+        p.Add("logic.flow", new RunFlowSystem(_world, _inputs, _tuning, _pause, _status, _font),
+            EditTimeBehavior.Freeze);
+
+        // Commit runs in BOTH modes: an Edit-mode gizmo drag must land in LastPosition, or the
+        // first Play frame sees a giant Delta and the swept collision tunnels.
+        p.Add("commit", new TransformCommitSystem(_world, runner), EditTimeBehavior.RunNormally);
+        p.Add("hierarchy", new HierarchySystem(_world), EditTimeBehavior.RunNormally);
+
+        p.AddGroup("camera", EditTimeBehavior.Freeze, g =>
+        {
+            g.Add("follow", new CameraFollowSystem(_world));
+            g.Add("sync", new CameraSyncSystem(_world, _camera));
+        });
+
+        p.Add("hud.stats", new StatsHudSystem(_world, _font), EditTimeBehavior.RunNormally);
+
+        if (_editor != null)
+        {
+            // The HUD preview (editor only): projects the HUD layer's members into the camera
+            // entity's frame while Paused (after the HUD-content writers, before draw prep) —
+            // restores the real HUD pass the moment Play starts.
+            p.Add("editor.hudPreview", new HudPreviewSystem(_world, _viewportManager),
+                EditTimeBehavior.RunNormally);
+            p.AddGroup("editor.toolbar", EditTimeBehavior.RunNormally, g =>
+            {
+                g.Add("meshPrep", _editor.ToolbarMeshPrep);
+                g.Add("clicks", _editor.ToolbarClicks);
+                g.Add("tooltip", _editor.Tooltip);
+                g.Add("viewportTabs", _editor.ViewportTabs);
+                g.Add("workspaceTabs", _editor.WorkspaceTabs);
+            });
+            p.Add("editor.systemsPanel", _editor.SystemsPanel, EditTimeBehavior.RunNormally);
+            p.Add("editor.inspector", _editor.Inspector, EditTimeBehavior.RunNormally);
+            p.Add("editor.cameraNav", _editor.CameraNav, EditTimeBehavior.RunNormally);
+            if (_editor.CursorPosition != null)
+                p.Add("cursorPosition", _editor.CursorPosition, EditTimeBehavior.RunNormally);
+            if (_editor.Palette != null)
+                p.Add("editor.palette", _editor.Palette, EditTimeBehavior.RunNormally);
+            p.Add("editor.tilePaint", _editor.TilePaint, EditTimeBehavior.RunNormally);
+            p.Add("editor.shell", _editor.Shell, EditTimeBehavior.RunNormally);
+            p.Add("editor.statusBar", _editor.StatusBar, EditTimeBehavior.RunNormally);
+            if (_editor.EditorOpDriver != null)
+                p.Add("editor.opDriver", _editor.EditorOpDriver, EditTimeBehavior.RunNormally);
+        }
+
+        return p.Build();
+    }
+
+    private ISystem<GameState> BuildDrawPipeline(SpriteBatch spriteBatch, GraphicsDevice graphicsDevice,
+        Camera camera, string debugDir)
+    {
+        var p = _drawPipeline;
+
+        p.AddGroup("drawPrep", EditTimeBehavior.RunNormally, g =>
+        {
+            g.Add("culling", new CullingSystem(_world, camera));
+            g.Add("spritePrep", new SpritePrepSystem(_world, graphicsDevice, pixelPerfectRendering: false));
+            // Scene layers (designer-created): remap members' just-prepped draw depths from
+            // (layer order, within-layer key); hidden layers draw transparent. Layer-less
+            // entities pass through untouched.
+            g.Add("sceneLayers", new SceneLayerSystem(_world));
+            g.Add("ySort", new YSortSystem(_world, camera, _layers));
+            g.Add("textPrep", new TextPrepSystem(_world, pixelPerfectRendering: false));
+        });
+
+        if (_editor != null)
+        {
+            p.Add("editor.selection", _editor.Selection, EditTimeBehavior.RunNormally);
+            p.Add("editor.overlayPrep", _editor.OverlayPrep, EditTimeBehavior.RunNormally);
+        }
+
+        p.Add("renderMain", new MasterRenderSystem(spriteBatch, graphicsDevice, _world,
+            RenderTargetID.Main, _mainTarget, camera), EditTimeBehavior.RunNormally);
+        p.Add("renderHUD", new MasterRenderSystem(spriteBatch, graphicsDevice, _world,
+            RenderTargetID.HUD, _hudTarget), EditTimeBehavior.RunNormally);
+        if (_editor != null)
+            p.Add("editor.renderChrome", _editor.ChromeRender, EditTimeBehavior.RunNormally);
+
+        var renderLayers = new List<RenderLayer>
+        {
+            RenderLayer.Main(_mainTarget),
+            RenderLayer.HUD(_hudTarget),
+        };
+        if (_editor != null) renderLayers.Add(_editor.ChromeLayer);
+        p.Add("finalDraw", new FinalDrawSystem(spriteBatch, graphicsDevice, _viewportManager, renderLayers),
+            EditTimeBehavior.RunNormally);
+
+        p.Add("screenshots", new ScreenshotCaptureSystem(graphicsDevice, captureIntervalSeconds: 0.5f, debugDir)
+        {
+            IsEnabled = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCREENSHOT") == "1",
+        }, EditTimeBehavior.RunNormally);
+
+        return p.Build();
     }
 
     public ISystem<GameState> UpdateSystem { get; }
@@ -169,21 +381,114 @@ public sealed class GameplayScreen : IGameScreen
 
     public void Load(ScreenController screenController, ContentManager content)
     {
-        // Boot the native world (bundled Content/Levels/proto.mdscene via TitleContainer; the
-        // synchronous message chain loads it before this call returns). Fail loud on a miss.
-        if (!NativeLevelLoader.TryPublishSceneLoad(_world, content.RootDirectory, SceneId, projectContext: null))
+        if (_editor != null)
+        {
+            // The transport wiring (mirrors the reference editor screens): the reload = rebuild the
+            // code-built content (player/slash/hint), then reload the scene FROM DISK and reposition
+            // the player on the fresh spawn. The four ctor-created HUD labels survive the Restart
+            // sweep (their owner systems hold them by reference).
+            _editor.SetSceneId(SceneId);
+            _editor.Transport.RebuildCodeContent = CreateCodeContent;
+            _editor.Transport.ReloadSceneContent = () =>
+            {
+                LoadSceneAndPlacePlayer(content);
+            };
+            _editor.Transport.KeepAlive = entity =>
+                (entity.Has<EntityInfoComponent>() && entity.Get<EntityInfoComponent>().Type
+                    is "StatsHud" or "WorldClockHud" or "InventoryMenu" or "StatusText")
+                // The HUD grouping layer (screen-space) survives too — its member texts do, and a
+                // swept layer would orphan their ChildOf. Matched on the flag, robust to a rename.
+                || (entity.Has<MonoDreams.Component.Level.SceneLayerComponent>()
+                    && entity.Get<MonoDreams.Component.Level.SceneLayerComponent>().ScreenSpace);
+
+            CreateCodeContent();
+            if (!_editor.RestorePendingActivation(screenController.State))
+                LoadSceneAndPlacePlayer(content);
+            _editor.BindSceneCatalog(GameRoot.Screen.Gameplay,
+                () => screenController.RegisteredScreens,
+                entry => screenController.LoadScreen(entry.ScreenName));
+
+            Logger.Info($"Gameplay loaded under the EDITOR: world '{SceneId}', transport Paused. " +
+                        $"Project root: {(_projectContext is { Resolved: true } ? _projectContext.ProjectRoot : "(unresolved — Save disabled)")}.");
+            return;
+        }
+
+        CreateCodeContent();
+        LoadSceneAndPlacePlayer(content);
+        Logger.Info($"Gameplay loaded: world '{SceneId}'.");
+    }
+
+    /// <summary>The code-built (never serialized) content: the player, the slash flash, and the
+    /// controls hint. Restart sweeps and re-creates these through the transport's
+    /// <c>RebuildCodeContent</c>; the scene load that follows repositions the player.</summary>
+    private void CreateCodeContent()
+    {
+        GameplayFactory.CreatePlayer(_world, new Vector2(120, -100), _pixel, _tuning);
+        GameplayFactory.CreateSlashFlash(_world, _pixel);
+        GameplayFactory.CreateControlsHint(_world, _font);
+        if (_editorEnabled) AttachHudLayer();
+    }
+
+    /// <summary>
+    /// The editor's <b>HUD layer</b> (Blender-collections grouping): a code-created SCREEN-SPACE
+    /// scene layer named "HUD" (never serialized — no <c>SceneObjectComponent</c>) that groups the
+    /// game's screen-fixed text (stats, clock, inventory, status, hint) in the Entities hierarchy.
+    /// <c>HudPreviewSystem</c> projects the members into the camera entity's frame while Paused —
+    /// "fixed over the CAMERA, not the editor viewer" — and the eye toggle hides them while
+    /// designing. Idempotent: re-run after every code-content rebuild (Restart), re-parenting any
+    /// member the sweep re-created. Locked so placements never target it.
+    /// </summary>
+    private void AttachHudLayer()
+    {
+        var hud = default(Entity);
+        using (var layers = _world.GetEntities().With<MonoDreams.Component.Level.SceneLayerComponent>().AsSet())
+        {
+            foreach (var layer in layers.GetEntities())
+                if (layer.Get<MonoDreams.Component.Level.SceneLayerComponent>().ScreenSpace)
+                {
+                    hud = layer;
+                    break;
+                }
+        }
+        if (!hud.IsAlive)
+        {
+            hud = _world.CreateEntity();
+            hud.Set(new EntityInfoComponent("Layer", "HUD"));
+            hud.Set(new TransformComponent(Vector2.Zero));
+            hud.Set(new MonoDreams.Component.Level.SceneLayerComponent
+            {
+                Order = 1000, // listed above every world layer (front-most)
+                ScreenSpace = true,
+                Locked = true, // never a placement target
+            });
+        }
+
+        using var texts = _world.GetEntities()
+            .With<MonoDreams.Component.Draw.DynamicTextComponent>().With<EntityInfoComponent>().AsSet();
+        foreach (var text in texts.GetEntities())
+        {
+            if (text.Get<EntityInfoComponent>().Type
+                is not ("StatsHud" or "WorldClockHud" or "InventoryMenu" or "StatusText" or "ControlsHint"))
+                continue;
+            // Re-parent when unparented OR the old parent died (a renamed/rebuilt layer).
+            if (text.Has<ChildOfComponent>() && text.Get<ChildOfComponent>().Parent.IsAlive) continue;
+            MonoDreams.Extension.EntityHierarchyExtensions.SetParent(text, hud);
+        }
+    }
+
+    /// <summary>Publishes the native scene load (synchronous — the reader handles it before this
+    /// returns) and places the player + camera on the scene's spawn point.</summary>
+    private void LoadSceneAndPlacePlayer(ContentManager content)
+    {
+        if (!NativeLevelLoader.TryPublishSceneLoad(_world, content.RootDirectory, SceneId, _projectContext))
             Logger.Error($"Gameplay: native scene '{SceneId}' not found in content — the world did not load. " +
                          "Check the MGCB /copy: entry for Content/Levels/" + SceneId + ".mdscene.");
 
         var spawn = FindSpawnPoint();
-        GameplayFactory.CreatePlayer(_world, spawn, _pixel, _tuning);
-        GameplayFactory.CreateSlashFlash(_world, _pixel);
-        GameplayFactory.CreateControlsHint(_world, _font);
-
+        PlacePlayerAt(spawn);
         SnapCameraToSpawn(spawn);
         ApplyCameraBounds();
-
-        Logger.Info($"Gameplay loaded: world '{SceneId}', player spawned at {spawn}.");
+        Logger.Info($"Gameplay: player placed at spawn {spawn}.");
     }
 
     private Vector2 FindSpawnPoint()
@@ -193,6 +498,18 @@ public sealed class GameplayScreen : IGameScreen
             return spawn.Get<TransformComponent>().Position;
         Logger.Warning($"Gameplay: scene '{SceneId}' has no PlayerSpawn entity; spawning at a fallback point.");
         return new Vector2(120, -100);
+    }
+
+    private void PlacePlayerAt(Vector2 spawn)
+    {
+        using var players = _world.GetEntities().With<PlayerStateComponent>().With<TransformComponent>().AsSet();
+        foreach (var player in players.GetEntities())
+        {
+            var transform = player.Get<TransformComponent>();
+            transform.Position = spawn;
+            transform.CommitPosition();
+            return;
+        }
     }
 
     /// <summary>Start the scene camera entity on the spawn so the first frame frames the player.</summary>
@@ -205,6 +522,26 @@ public sealed class GameplayScreen : IGameScreen
             transform.Position = spawn;
             transform.CommitPosition();
             return;
+        }
+    }
+
+    /// <summary>Pixel-art session defaults for the editor: snap ON at a 32px grid (the tile size)
+    /// and the grid overlay VISIBLE (see EditorScreen's original rationale).</summary>
+    private void ApplyPixelArtDefaults()
+    {
+        using var gizmoStates = _world.GetEntities().With<GizmoStateComponent>().AsSet();
+        foreach (var entity in gizmoStates.GetEntities())
+        {
+            ref var gizmo = ref entity.Get<GizmoStateComponent>();
+            gizmo.SnapEnabled = true;
+            gizmo.GridStep = 32f;
+            gizmo.StampSpacing = 32f;
+        }
+        using var overlaySettings = _world.GetEntities().With<ViewportOverlaySettingsComponent>().AsSet();
+        foreach (var entity in overlaySettings.GetEntities())
+        {
+            ref var settings = ref entity.Get<ViewportOverlaySettingsComponent>();
+            settings.ShowGrid = true;
         }
     }
 

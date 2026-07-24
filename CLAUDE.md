@@ -28,18 +28,56 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   the only renderer. Never call `SpriteBatch` outside the prep→master path; never add a parallel
   render/draw component.
 - **`GameRoot.cs`** (in Core) is the entry Game: it builds a `ViewportManager` + `Camera` (virtual
-  res 1280x720), a `DefaultParallelRunner`, a `SpriteBatch`, and a `ScreenController`. It gates on
-  `MONODREAMS_EDITOR=1`: set → **`Screens/EditorScreen.cs`** (the full editor overlay, `RunMode.Edit`);
-  unset → **`Screens/PlaygroundScreen.cs`** (the base game screen — render pipeline + a world sprite +
-  a HUD bitmap-font label). Copy `PlaygroundScreen` to make new game screens; register them in `GameRoot`.
-- **`Screens/EditorScreen.cs`** composes the full `EditorOverlay` (toolbar, gizmo, selection, undo/redo,
-  inspector, panels, native `.mdscene` save/load) over a demo scene via two `EditorPipelineRegistrar`s,
-  mirroring the engine's Demos host (`MonoDreams.Demos/DemoEditor.cs` + `Game1.cs`, local at
-  `../monodreams`): PPMondwest chrome font, `DefaultEditorKeys` as `editor.keys`, HiDPI + resizable
-  window in `GameRoot`, and a resolved project context (`Content/game.mdproj`) so **Save writes
-  `Content/Levels/<id>.mdscene` into the source tree**. Code-built screen content is NOT
-  `SceneObjectComponent`-tagged (Demos pattern) — only editor-authored entities serialize.
-  Remaining: freeze gameplay systems with `GatedSystem` in Edit once they exist (`docs/NEXT-STEPS.md`).
+  res 1280x720), a `DefaultParallelRunner`, a `SpriteBatch`, and a `ScreenController`. It registers
+  **`Screens/GameplayScreen.cs`** for BOTH modes and gates on `MONODREAMS_EDITOR=1` (set → the same
+  screen composes the editor overlay and boots Paused). `Screens/PlaygroundScreen.cs` remains the
+  minimal reference screen; copy it to make new game screens; register them in `GameRoot`.
+- **The editor runs over `Screens/GameplayScreen.cs`** (there is no separate editor screen): under
+  the flag it composes the full `EditorOverlay` (toolbar, gizmo, selection, undo/redo, inspector,
+  panels, layers, paint, rules editor, native `.mdscene` save/load) via two
+  `EditorPipelineRegistrar`s over the REAL gameplay world — gameplay/physics/camera-follow are
+  `Freeze`-gated in Edit, so ▶ Play runs the actual game (player included) in the inset viewport
+  and Restart reloads scene + code content (one-level undoable via a world snapshot). PPMondwest
+  chrome font, `DefaultEditorKeys` as `editor.keys`, HiDPI + resizable window in `GameRoot`, and a
+  resolved project context (`Content/game.mdproj`) so **Save writes `Content/Levels/<id>.mdscene`
+  into the source tree**. Code-built content (player/HUD) is NOT `SceneObjectComponent`-tagged —
+  only editor-authored entities serialize.
+- **Scene layers are the authoring model** (`core.SceneLayer` entities): the Entities panel lists
+  layers first, each row leading with MESH glyphs — the ACTIVE radio (the placement/brush target;
+  the row body only selects), eye, padlock — plus an `(indexed)`/`(hud)` kind suffix; the panel's
+  toolbar has **+ Add** (Empty Entity / Entity Layer / Indexed Layer) and **focus** (centre view on
+  selection). Placements parent to the active layer with `SpriteInfo.LayerDepth` as a WITHIN-layer
+  key (final depth derives from layer order via `SceneLayerSystem` in both screens' draw prep —
+  reordering rewrites nothing); an active Indexed layer swaps the shelf to its value cards (+ a
+  `+ New` index card) and the colored paint view. Triggers/markers stay layer-less. A
+  `screenSpace` "HUD" layer groups the code-built HUD texts; `HudPreviewSystem` shows them inside
+  the camera frame while Paused (the real HUD pass is untouched in Play/plain runs).
+- **The editor has top-level WORKSPACES** (window top bar's left tab strip, Blender-style):
+  `Level Editor` and `Autotile Rules` (`EditorShellStateComponent.ActiveWorkspace`). The rules
+  workspace is a full view — rule-set list (one per `TilePaintValue`, `+ New Rule Set…`), the 16
+  exposure cases (visual) or the DSL string (toggle), and the tileset binding (`Change Tileset…`
+  picker) — with LIVE undoable edits (`PaintValueEditCommand`; no Save/Cancel). Undo/Redo/Refresh
+  right-anchor in the top bar; collider verbs live in the entity menu's Collider ▸ submenu.
+- **Level authoring (pixel-art wave).** `Gameplay/GameplayLayers.cs` is the ONE authoring surface both
+  screens share: the `GameLayer` draw-band map (LDtk-style named layers), the palette's art bands, the
+  gameplay-marker `TriggerType`s (Solid Box / Thorns / Gate / Exit / spawns — colliders + `gmtk.*`
+  components authored separately from art), and the `file:`-key texture resolution (SOURCE
+  `Content/Art/` first — drop a PNG, toolbar Refresh, place; no rebuild — output copy as fallback).
+  `Content/Art/MANIFEST.md` documents the artist conventions: `(32x32)` filenames auto-slice into
+  tile cards, `Name.anim/` folders become ONE animated card (`core.SpriteAnimation` +
+  `SpriteAnimationSystem` — Freeze-gated in Edit so sprites hold frame 0; ▶ Play previews). Editor
+  defaults: snap ON, 32px grid shown, drag paints tile-per-cell. `GameplayScreen`'s scene reader wires
+  the `PrefabExpander` + `file:` loader, so editor-authored scenes (prefab instances included) boot in
+  the game — keep those seams if you touch the reader.
+- **Terrain painting (LDtk IntGrid-style).** An ACTIVE Indexed layer's value cards paint logical
+  cells (Wall / Spikes / Eraser / your own) with a colored paint-view overlay; `core.TileGrid`
+  serializes cells + values ONLY —
+  `TileGridBakeSystem` (registered in BOTH screens) derives autotiled tile sprites (16-case exposure
+  rule DSL — `GameplayLayers.TerrainAutotileRules`) and GREEDY-MERGED colliders (never per-cell:
+  flush-adjacent colliders seam-catch swept AABBs) as `BakedProductComponent` children that never
+  serialize and re-derive on every load (asset/rule edits re-skin the world). Game components attach
+  per value via `GameplayLayers.ConfigureTileCollider`. Toolbar Refresh = rescan art + re-skin placed
+  `file:` sprites + re-bake grids.
 
 ## Build & verify
 

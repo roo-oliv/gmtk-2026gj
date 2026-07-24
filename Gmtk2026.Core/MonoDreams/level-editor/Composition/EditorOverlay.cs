@@ -21,6 +21,7 @@ using MonoDreams.LevelEditor.Input;
 using MonoDreams.LevelEditor.Message;
 using MonoDreams.LevelEditor.Serialization;
 using MonoDreams.LevelEditor.System;
+using MonoDreams.LevelEditor.Tile;
 using MonoDreams.LevelEditor.Transform;
 using MonoDreams.LevelEditor.UI;
 using MonoDreams.LevelEditor.Undo;
@@ -99,6 +100,8 @@ public sealed class EditorOverlay
     private readonly Entity _gizmoState;
     private readonly Entity _overlaySettings; // UX3-D: ShowGrid / OutlineSelected / ShowCameraGlyph
     private readonly CameraEntityOverlay _cameraOverlay;
+    private readonly TileGridOverlay _tileGridOverlay;
+    private readonly Func<MonoDreams.Component.Level.TileGridComponent>? _createTileGrid;
     private readonly EditorShellStateComponent _shellState = new();
     // The concrete reader (SceneReader is the ISystem view of it) — read SceneWasLoaded for the
     // empty-save guard.
@@ -112,6 +115,10 @@ public sealed class EditorOverlay
     private string? _currentScreenName;
     private Func<IReadOnlyList<(string Name, ScreenInfo Info)>>? _registeredScreens;
     private Action<SceneCatalogEntry>? _switchScene;
+    // WS: the resolved asset catalog (the tileset picker's source) + the rule set a picker pick
+    // targets (stashed when the picker opens; the menu path carries only the sheet).
+    private AssetCatalog? _assetCatalog;
+    private (Entity Layer, byte ValueId) _tilesetPickTarget;
 
     /// <summary>
     /// Builds the overlay over the screen's own world/camera/layers. <paramref name="toolbarFont"/>
@@ -162,7 +169,10 @@ public sealed class EditorOverlay
         IReadOnlyList<PaletteBand>? paletteBands = null,
         IReadOnlyList<TriggerType>? triggerTypes = null,
         EditorProjectContext? projectContext = null,
-        EditorSession? session = null)
+        EditorSession? session = null,
+        FileAssetTextureLoader? assetTextures = null,
+        Func<MonoDreams.Component.Level.TileGridComponent>? createTileGrid = null,
+        Action<Entity, MonoDreams.Component.Level.TilePaintValue>? configureTileCollider = null)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
@@ -170,6 +180,7 @@ public sealed class EditorOverlay
         if (input == null) throw new ArgumentNullException(nameof(input));
         _projectContext = projectContext;
         _session = session;
+        _createTileGrid = createTileGrid;
         _sceneId = ResolveSceneId(sceneId, projectContext);
 
         // The shared editor infrastructure. The registry ships the engine serializers; a game
@@ -222,8 +233,12 @@ public sealed class EditorOverlay
 
         // The file-asset texture loader is always composed (a loaded scene can carry file: keys
         // whether or not this screen shows a palette); textures load lazily, and a missing file
-        // shows the magenta placeholder instead of an invisible sprite.
-        AssetTextures = new FileAssetTextureLoader(graphicsDevice, content?.RootDirectory ?? "Content");
+        // shows the magenta placeholder instead of an invisible sprite. A screen may inject its
+        // own (e.g. rooted at the SOURCE content tree so dropped art loads live, no rebuild);
+        // the default opens the build-output content dir.
+        AssetTextures = assetTextures
+            ?? new FileAssetTextureLoader(graphicsDevice, content?.RootDirectory ?? "Content",
+                resolveContentKey: content != null ? key => content.Load<Texture2D>(key) : null);
 
         // Prefab resolution (PF-C): source-first via the project context in-editor, else bundled via
         // TitleContainer. The ONE PrefabExpander is shared by the scene reader (below — so a scene with
@@ -308,7 +323,35 @@ public sealed class EditorOverlay
         var grid = new EditorGrid(world, camera, viewportManager,
             spacing: () => GridSpacing,
             visible: () => Settings.ShowGrid && Transport.ActiveContextKind != ViewportContextKind.Game);
-        OverlayPrep = new EditorOverlayPrepSystem(gizmo, proxySync, boundaryTool, triggerOverlay, _cameraOverlay, grid);
+
+        // Pixel-art wave — the paintable tile grid: the brush (Paint-tab-armed cell strokes, one
+        // undo step each), the bake (tiles + merged colliders re-derived on load/paint — runs in
+        // BOTH run modes, like the boundary bake), and the colored-blocks paint VIEW (visible while
+        // the Paint tab is active or the brush is armed).
+        TilePaint = new TileGridPaintSystem(world, History,
+            createDefaults: createTileGrid, shellState: _shellState,
+            notifyWarning: message => Notifications.Notify(message, EditorNotifySeverity.Warning));
+        TileBake = new TileGridBakeSystem(world, resolveTexture: AssetTextures.Load,
+            configureCollider: configureTileCollider);
+        // WS: the rules editor is a full WORKSPACE view now (the top bar's second tab), gated on the
+        // shell's ActiveWorkspace; edits are LIVE undoable commands through the ONE shared History.
+        // The dialog/menu predicates read the properties lazily (both are assigned later this ctor).
+        RulesEditor = new AutotileRuleEditorSystem(world, viewportManager, AssetTextures, toolbarFont,
+            _shellState, History,
+            notify: (message, severity) => Notifications.Notify(message, severity),
+            inputBlocked: () => Dialog.IsOpen || Menu.IsOpen);
+        RulesEditor.NewRuleSetRequested = OpenNewRuleSetDialog;
+        RulesEditor.TilesetPickerRequested = OpenTilesetPicker;
+        _tileGridOverlay = new TileGridOverlay(world, camera, viewportManager,
+            visible: () => (Palette?.PaintTabActive ?? ActiveLayerIsPaint()) || PaintArmed(),
+            armed: () =>
+            {
+                var state = ReadGizmoState();
+                return (state.Mode == EditorToolMode.GroundPaint, state.PaintValue);
+            });
+
+        OverlayPrep = new EditorOverlayPrepSystem(gizmo, proxySync, boundaryTool, triggerOverlay,
+            _cameraOverlay, grid, _tileGridOverlay);
         _cameraNav = new CameraNavSystem(world, camera);
         CameraNav = _cameraNav;
         _selection = new SelectionSystem(world, camera);
@@ -374,6 +417,12 @@ public sealed class EditorOverlay
         ViewportTabs = new ViewportTabStripSystem(world, viewportManager, toolbarFont, _shellState,
             switchToTab: ActivateViewportTab,
             closeTab: CloseViewportTab,
+            isInputSuppressed: () => _shellState.IsDragging);
+        // WS: the top-level workspace tab strip ([Level Editor | Autotile Rules]) at the window top
+        // bar's LEFT (the general Undo/Redo/Refresh buttons right-anchor beside it). A switch routes
+        // through SetActiveWorkspace — the one owner of what entering/leaving a workspace means.
+        WorkspaceTabs = new WorkspaceTabStripSystem(world, viewportManager, toolbarFont, _shellState,
+            switchWorkspace: SetActiveWorkspace,
             isInputSuppressed: () => _shellState.IsDragging);
         // The two editor panels (UX2-B) share ONE collapse/expand state component (ECS purity: the
         // state lives once, both panels read/write their own fields). On an editor-infra entity so it
@@ -460,7 +509,9 @@ public sealed class EditorOverlay
         // stop a mid-modal G/S/R re-trigger.
         _shortcutSystem = new EditorShortcutSystem(
             world, _shortcuts, DispatchShortcut,
-            dialogOpen: () => Dialog.IsOpen,
+            // WS: the Autotile Rules workspace owns input like a modal — no viewport chord (G/S/R,
+            // Delete, Shift+A) may fire under it, so it ORs into the dialog-open gate.
+            dialogOpen: () => Dialog.IsOpen || RulesEditor.IsOpen,
             menuOpen: () => Menu.IsOpen,
             commandIsMeta: OperatingSystem.IsMacOS(),
             modalActive: () => _modal.IsActive,
@@ -487,8 +538,17 @@ public sealed class EditorOverlay
         // the cursor — SelectionSystem has already picked + selected, so open directly (no re-pick); the
         // left panel's right-click opens the Entities/Scenes menu (per the active tab).
         _selection.ViewportContextMenuRequested = _ =>
-            _menu.OpenAt(EditorContextMenuModel.EntityMenu(hasSelection: true, SelectionIsPrefabInstance()), CursorScreenPoint());
+            _menu.OpenAt(EditorContextMenuModel.EntityMenu(hasSelection: true, SelectionIsPrefabInstance(),
+                    SelectionIsLayer(), SelectionIsPaintLayer()), CursorScreenPoint());
         _leftPanel.ContextMenuRequested = OpenLeftPanelContextMenu;
+        // HP: the Entities panel toolbar — + Add opens the Add dropdown below the button (Empty
+        // Entity / Entity Layer / Indexed Layer); focus centres the VIEW on the selection.
+        _leftPanel.AddMenuRequested = (s, anchor) => _menu.OpenBelow(EditorContextMenuModel.AddMenu(), anchor);
+        _leftPanel.FocusSelectionRequested = () =>
+        {
+            if (!_cameraNav.FrameSelected())
+                Notifications.Notify("Nothing selected to focus", EditorNotifySeverity.Info);
+        };
 
         // PF-D (pre-mortem #9): a dirty prefab tab's × routes the Save & Close / Discard / Cancel confirm.
         // The transport activates the tab first (so Save/Discard act on ITS world), then invokes this with
@@ -524,9 +584,13 @@ public sealed class EditorOverlay
                 $"asset(s) from '{dropRoot}') + {paletteBands.Count} band(s) from the screen's layer map.");
         }
 
-        // The asset palette + placement (island-authoring Slice 1): when a catalog + a layer-band map are
-        // present — supplied by the screen OR built above (PF-F). Lives in the shell's bottom strip.
-        if (assetCatalog != null && paletteBands is { Count: > 0 })
+        // WS: the resolved catalog (screen-supplied or universal-default) also feeds the Autotile
+        // Rules workspace's tileset picker — stash it before the palette consumes it.
+        _assetCatalog = assetCatalog;
+
+        // The asset palette + placement (island-authoring Slice 1; layers wave: bands are optional
+        // legacy — placements target the ACTIVE scene layer). Lives in the shell's bottom strip.
+        if (assetCatalog != null)
         {
             // Per-asset band marks (FW3): loaded from asset-bands.json alongside the assets (the
             // catalog's scan root), so a mark survives an editor restart. Null root (no drop folder)
@@ -545,7 +609,16 @@ public sealed class EditorOverlay
                 editPrefab: (id, s) => OpenPrefabTab(id, s),
                 // PF-G: resolve a prefab id → its PrefabData so a card thumbnail + placement ghost can show
                 // the prefab's dominant sprite (the SAME source the reader/expander read from).
-                prefabResolver: PrefabSource);
+                prefabResolver: PrefabSource,
+                // Pixel-art wave — the Paint tab's value source: the LIVE scene grid's values when
+                // one exists (Inspector edits show up on relayout), else the screen-supplied
+                // defaults; null keeps the tab empty with its hint.
+                paintValues: createTileGrid == null
+                    ? null
+                    : () => LiveTileGridValues() ?? createTileGrid().Values);
+            // WS: the shelf's "+ New" index card routes the same New-Rule-Set flow the rules
+            // workspace uses (a paintable index IS a rule set).
+            Palette.NewIndexRequested = OpenNewRuleSetDialog;
         }
 
         // The headless editor-op channel (Wave 5): present only when a plan file exists — zero
@@ -603,6 +676,175 @@ public sealed class EditorOverlay
 
     /// <summary>The shared grid quantum (= the gizmo snap step) the grid draws at and the presets edit.</summary>
     private float GridSpacing => _gizmoState.IsAlive ? _gizmoState.Get<GizmoStateComponent>().GridStep : 0f;
+
+    /// <summary>The shared editor tool state (paint-view gates read the mode + armed paint value).</summary>
+    private GizmoStateComponent ReadGizmoState() =>
+        _gizmoState.IsAlive ? _gizmoState.Get<GizmoStateComponent>() : GizmoStateComponent.Default;
+
+    /// <summary>The <c>rules:*</c> headless ops (the Autotile Rules workspace's twin): open / mode
+    /// &lt;visual|dsl&gt; / value &lt;name&gt; / case &lt;mask&gt; / tile &lt;col&gt;,&lt;row&gt; /
+    /// new &lt;name&gt; (a new rule set on the bound layer) / tileset &lt;size&gt; &lt;key&gt; /
+    /// close (save/cancel are aliases — edits are live+undoable now, there is nothing to commit).</summary>
+    private void DispatchRulesOp(string verb, string name, GameState state)
+    {
+        var space = verb.IndexOf(' ');
+        var arg = space >= 0 ? verb.Substring(space + 1).Trim() : string.Empty;
+        var op = space >= 0 ? verb.Substring(0, space) : verb;
+        switch (op.ToLowerInvariant())
+        {
+            case "open": OpenLayerRulesEditor(state); break;
+            case "mode": RulesEditor.SetMode(string.Equals(arg, "dsl", StringComparison.OrdinalIgnoreCase)); break;
+            case "value": RulesEditor.SelectValueByName(arg); break;
+            case "case": if (int.TryParse(arg, out var mask)) RulesEditor.SelectCase(mask); break;
+            case "tile":
+                var comma = arg.IndexOf(',');
+                if (comma > 0 && int.TryParse(arg.AsSpan(0, comma), out var col)
+                              && int.TryParse(arg.AsSpan(comma + 1), out var row))
+                    RulesEditor.ToggleTile(col, row);
+                break;
+            case "new": CreatePaintValue(RulesEditor.CurrentLayer, EditorTextField.Sanitize(arg)); break;
+            case "tileset":
+                // rules:tileset <tileSize> <assetKey> — bind a sheet to the bound rule set.
+                var sp = arg.IndexOf(' ');
+                if (sp > 0 && int.TryParse(arg.AsSpan(0, sp), out var size))
+                    RulesEditor.ApplyTilesetPick(RulesEditor.CurrentLayer, RulesEditor.CurrentValueId,
+                        arg.Substring(sp + 1).Trim(), size);
+                else
+                    Logger.Warning($"[level-editor] Editor-op '{name}': expected rules:tileset <size> <key>.");
+                break;
+            case "save": case "cancel": case "close": RulesEditor.Close(); break;
+            default: Logger.Warning($"[level-editor] Editor-op '{name}': unknown rules verb."); break;
+        }
+    }
+
+    // ─── Rule sets (WS): create a paintable index + bind tilesets — the workspace's verbs ─────────
+
+    /// <summary>The swatch cycle a NEW paint value takes (readable on the dark paint view; the
+    /// designer can re-color in the Inspector).</summary>
+    private static readonly Color[] IndexColors =
+    {
+        new(96, 112, 144), new(198, 60, 74), new(96, 160, 96), new(212, 160, 60),
+        new(150, 100, 190), new(70, 165, 175), new(200, 120, 160), new(140, 140, 90),
+    };
+
+    /// <summary>Opens the New-Rule-Set name modal for <paramref name="paintLayer"/> (the workspace's
+    /// <c>+ New Rule Set…</c> row and the shelf's <c>+ New</c> card — one flow: a rule set IS a new
+    /// paintable index on that layer's grid).</summary>
+    public void OpenNewRuleSetDialog(Entity paintLayer)
+    {
+        if (!paintLayer.IsAlive || !paintLayer.Has<MonoDreams.Component.Level.TileGridComponent>())
+        {
+            Notifications.Notify("Select an Indexed Layer first", EditorNotifySeverity.Warning);
+            return;
+        }
+        Dialog.OpenCreatePrefab("New Rule Set", "index",
+            nameExists: n =>
+            {
+                if (!paintLayer.IsAlive) return false;
+                foreach (var v in paintLayer.Get<MonoDreams.Component.Level.TileGridComponent>().Values)
+                    if (string.Equals(v.Name, n, StringComparison.OrdinalIgnoreCase)) return true;
+                return false;
+            },
+            onCreate: (valueName, _) => CreatePaintValue(paintLayer, valueName));
+    }
+
+    /// <summary>Creates a new <see cref="MonoDreams.Component.Level.TilePaintValue"/> (a paintable
+    /// index / rule set) on <paramref name="paintLayer"/>'s grid — one undoable
+    /// <see cref="AddPaintValueCommand"/>: next free id, a cycled swatch color, no collision (make it
+    /// solid in the Inspector), 32px tiles, no tileset yet (bind one in the rules workspace). Selects
+    /// it in the rules view so the next click is the tileset pick.</summary>
+    public void CreatePaintValue(Entity paintLayer, string valueName)
+    {
+        if (string.IsNullOrWhiteSpace(valueName)) return;
+        if (!paintLayer.IsAlive || !paintLayer.Has<MonoDreams.Component.Level.TileGridComponent>())
+        {
+            Notifications.Notify("Select an Indexed Layer first", EditorNotifySeverity.Warning);
+            return;
+        }
+        var grid = paintLayer.Get<MonoDreams.Component.Level.TileGridComponent>();
+        var nextId = 1;
+        foreach (var v in grid.Values) nextId = Math.Max(nextId, v.Id + 1);
+        if (nextId > byte.MaxValue)
+        {
+            Notifications.Notify("This layer's palette is full (255 indexes)", EditorNotifySeverity.Danger);
+            return;
+        }
+        var value = new MonoDreams.Component.Level.TilePaintValue
+        {
+            Id = (byte)nextId,
+            Name = valueName,
+            Color = IndexColors[grid.Values.Count % IndexColors.Length],
+            Passive = true,
+            TileSize = 32,
+        };
+        History.Push(new AddPaintValueCommand(paintLayer, value));
+        RulesEditor.SelectValue(paintLayer, value.Id);
+        Notifications.Notify($"Added index '{valueName}' - bind a tileset to autotile it",
+            EditorNotifySeverity.Success);
+    }
+
+    /// <summary>The context-menu action-id prefix a tileset-picker pick dispatches — the rest is
+    /// <c>&lt;tileSize&gt;|&lt;assetKey&gt;</c>; the TARGET rule set was stashed when the picker opened.</summary>
+    private const string RulesTilesetPath = "rules-tileset:";
+
+    /// <summary>Opens the tileset picker (WS — the rules workspace's <c>Change Tileset…</c>): a
+    /// filterable popup of the asset catalog's SHEETS — auto-grid/sliced sheets first (their slice
+    /// size rides along), then whole PNGs (32px default) — anchored at the button. A pick routes
+    /// <c>rules-tileset:&lt;size&gt;|&lt;key&gt;</c> back through the menu dispatch.</summary>
+    public void OpenTilesetPicker(Entity paintLayer, byte valueId, Point anchor)
+    {
+        if (_assetCatalog == null)
+        {
+            Notifications.Notify("No asset catalog on this screen", EditorNotifySeverity.Warning);
+            return;
+        }
+
+        // Distinct sheets: sliced entries collapse to their sheet file (slice size = tile size);
+        // whole-PNG static entries offer themselves at the 32px default. Sequences are animations,
+        // not tilesets — skipped.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var items = new List<EditorMenuItem>();
+        foreach (var entry in _assetCatalog.Entries)
+        {
+            if (entry.IsSequence) continue;
+            var isSlice = entry.Region is { } region && region.Width > 0;
+            var tileSize = entry.Region is { } r ? Math.Max(1, Math.Min(r.Width, r.Height)) : 32;
+            if (!seen.Add(entry.RelativePath)) continue;
+            var stem = Path.GetFileNameWithoutExtension(entry.RelativePath);
+            items.Add(new EditorMenuItem
+            {
+                Kind = EditorMenuItemKind.Action,
+                Label = isSlice ? $"{stem}  ({tileSize}px grid)" : stem,
+                Path = RulesTilesetPath + tileSize.ToString(CultureInfo.InvariantCulture) + "|"
+                       + FileAssetKey.Compose(entry.RelativePath, null),
+            });
+        }
+        if (items.Count == 0)
+        {
+            Notifications.Notify("No sheets in the asset catalog (drop PNGs + Refresh)",
+                EditorNotifySeverity.Warning);
+            return;
+        }
+        _tilesetPickTarget = (paintLayer, valueId);
+        _menu.OpenFiltered(items, anchor);
+    }
+
+    /// <summary>The live scene grid's paint values, or null when no grid entity exists yet.</summary>
+    private IReadOnlyList<MonoDreams.Component.Level.TilePaintValue>? LiveTileGridValues()
+    {
+        using var grids = _world.GetEntities().With<MonoDreams.Component.Level.TileGridComponent>().AsSet();
+        foreach (var grid in grids.GetEntities())
+            return grid.Get<MonoDreams.Component.Level.TileGridComponent>().Values;
+        return null;
+    }
+
+    /// <summary>Whether the paint brush is the active tool (the paint view's always-on gate).</summary>
+    private bool PaintArmed() => ReadGizmoState().Mode == EditorToolMode.GroundPaint;
+
+    /// <summary>Whether the ACTIVE scene layer is a Paint layer (the palette-less fallback gate).</summary>
+    private bool ActiveLayerIsPaint() =>
+        _shellState.ActiveLayer.IsAlive
+        && _shellState.ActiveLayer.Has<MonoDreams.Component.Level.TileGridComponent>();
 
     /// <summary>The resolved project context (desktop-only, host-supplied), or null when none was
     /// supplied. Gates Save (the "no project root" cause) and, when resolved, its
@@ -727,6 +969,33 @@ public sealed class EditorOverlay
     /// <c>RunNormally</c> (live in both transport states — leaving the Game tab must work while Playing).</summary>
     public ISystem<GameState> ViewportTabs { get; }
 
+    /// <summary>The top-level WORKSPACE tab strip (WS): <c>[Level Editor | Autotile Rules]</c> at the
+    /// window top bar's left. Weave in the <c>editor.toolbar</c> group alongside
+    /// <see cref="ViewportTabs"/>, <c>RunNormally</c> — the top bar stays live over every workspace.</summary>
+    public ISystem<GameState> WorkspaceTabs { get; }
+
+    /// <summary>
+    /// The ONE workspace switch (WS — the tab strip's click and the <c>workspace:*</c> ops): entering
+    /// <see cref="EditorWorkspace.AutotileRules"/> is an editing view (refused loud while Playing —
+    /// pause first); leaving lands back on the Level Editor shell. Editing state (selection, history,
+    /// active layer, the rules view's bound rule set) persists across switches.
+    /// </summary>
+    public void SetActiveWorkspace(EditorWorkspace workspace, GameState state)
+    {
+        if (_shellState.ActiveWorkspace == workspace) return;
+        if (workspace == EditorWorkspace.AutotileRules)
+        {
+            if (state.RunMode == RunMode.Play)
+            {
+                Notifications.Notify("Pause to edit autotile rules", EditorNotifySeverity.Warning);
+                return;
+            }
+            RulesEditor.OpenWorkspace();
+            return;
+        }
+        RulesEditor.Close();
+    }
+
     // The concrete panels: the headless panel:* ops drive their section/group/tree/inspector toggles
     // directly (like _editorCommands for the selection-edit ops).
     private readonly EditorPanelSystem _leftPanel;
@@ -786,6 +1055,22 @@ public sealed class EditorOverlay
     /// <c>editor.palette</c> AFTER <c>CursorPositionSystem</c> (the ghost follows this frame's
     /// cursor world position).</summary>
     public PalettePlacementSystem? Palette { get; }
+
+    /// <summary>The tile-grid paint brush (pixel-art wave): paints cells of the scene's
+    /// <c>TileGridComponent</c> while the Paint tab has a value armed, one undo step per stroke.
+    /// Weave as <c>editor.tilePaint</c> right after <c>editor.palette</c> (it reads this frame's
+    /// cursor world position).</summary>
+    public TileGridPaintSystem TilePaint { get; }
+
+    /// <summary>The DUAL autotile rules editor modal (layers wave): weave as <c>editor.rules</c>
+    /// right after <c>editor.dialog</c>; wire <see cref="AutotileRuleEditorSystem.IsOpen"/> into the
+    /// editor keys' suppression (it owns the pointer + keyboard while open).</summary>
+    public AutotileRuleEditorSystem RulesEditor { get; }
+
+    /// <summary>The tile-grid bake (tiles + greedy-merged colliders derived from painted cells) —
+    /// runs in BOTH run modes, like the boundary bake. Weave as <c>logic.tileBake</c> anywhere
+    /// after the scene reader (component lifecycle drives it; a debounce coalesces paint strokes).</summary>
+    public TileGridBakeSystem TileBake { get; }
 
     /// <summary>The overlay-owned <c>CursorInputSystem</c> when the screen asked for a
     /// self-sufficient cursor pipeline (<c>provideCursorPipeline: true</c>), else null. Weave with
@@ -1160,7 +1445,8 @@ public sealed class EditorOverlay
                 // Viewport pick → instance root (Unity's model): a right-click anywhere on a placed
                 // instance targets the whole instance, matching the left-click select redirect.
                 _selection.SelectExclusive(SelectionSystem.ResolveViewportSelection(hit));
-                _menu.OpenAt(EditorContextMenuModel.EntityMenu(hasSelection: true, SelectionIsPrefabInstance()), CursorScreenPoint());
+                _menu.OpenAt(EditorContextMenuModel.EntityMenu(hasSelection: true, SelectionIsPrefabInstance(),
+                    SelectionIsLayer(), SelectionIsPaintLayer()), CursorScreenPoint());
                 break;
             case EditorMenuContext.EntitiesPanel:
                 var row = _leftPanel.EntityAtPoint(CursorScreenPoint());
@@ -1171,7 +1457,8 @@ public sealed class EditorOverlay
                 _menu.OpenAt(EditorContextMenuModel.ScenesPanelMenu(), CursorScreenPoint());
                 break;
             case EditorMenuContext.EntityHeader:
-                _menu.OpenBelow(EditorContextMenuModel.EntityMenu(HasSelection(), SelectionIsPrefabInstance()), EntityButtonBounds());
+                _menu.OpenBelow(EditorContextMenuModel.EntityMenu(HasSelection(), SelectionIsPrefabInstance(),
+                    SelectionIsLayer(), SelectionIsPaintLayer()), EntityButtonBounds());
                 break;
             case EditorMenuContext.AddAtCursor:
                 // The Shift+A shortcut (UX3-E) + the menu:open add op: the Entities-panel ADD section
@@ -1245,6 +1532,17 @@ public sealed class EditorOverlay
             return;
         }
 
+        // WS: a tileset-picker pick — "rules-tileset:<size>|<assetKey>" onto the stashed rule set.
+        if (path.StartsWith(RulesTilesetPath, StringComparison.Ordinal))
+        {
+            var payload = path.Substring(RulesTilesetPath.Length);
+            var bar = payload.IndexOf('|');
+            if (bar > 0 && int.TryParse(payload.AsSpan(0, bar), out var tileSize))
+                RulesEditor.ApplyTilesetPick(_tilesetPickTarget.Layer, _tilesetPickTarget.ValueId,
+                    payload.Substring(bar + 1), tileSize);
+            return;
+        }
+
         // PF-D: the per-card prefab actions carry the prefab id as a suffix.
         if (path.StartsWith(EditorContextMenuModel.PrefabEditPathPrefix, StringComparison.Ordinal))
         {
@@ -1263,10 +1561,19 @@ public sealed class EditorOverlay
             case EditorContextMenuModel.OrderBackPath: _editorCommands.SendBack(state); break;
             case EditorContextMenuModel.AddColliderBoxPath: _editorCommands.AddBoxCollider(state); break;
             case EditorContextMenuModel.AddColliderPolygonPath: _editorCommands.AddConvexCollider(state); break;
+            // WS: the collider verbs that used to be window-bar text buttons (+Vtx / -Col).
+            case EditorContextMenuModel.AddVertexPath: _editorCommands.AddVertex(state); break;
+            case EditorContextMenuModel.RemoveColliderPath: _editorCommands.RemoveCollider(state); break;
             case EditorContextMenuModel.DeletePath: _editorCommands.DeleteSelection(state); break;
             case EditorContextMenuModel.AddEmptyPath: _editorCommands.AddEmptyEntity(state); break;
             case EditorContextMenuModel.CreateScenePath: Dialog.OpenCreateScene(); break;
             // PF-D prefab actions (entity menu + prefab shelf menu).
+            case EditorContextMenuModel.NewSpritesLayerPath: CreateSceneLayer(paint: false); break;
+            case EditorContextMenuModel.NewPaintLayerPath: CreateSceneLayer(paint: true); break;
+            case EditorContextMenuModel.RenameLayerPath: OpenRenameLayerDialog(); break;
+            case EditorContextMenuModel.LayerUpPath: MoveSelectedLayer(+1); break;
+            case EditorContextMenuModel.LayerDownPath: MoveSelectedLayer(-1); break;
+            case EditorContextMenuModel.EditLayerRulesPath: OpenLayerRulesEditor(state); break;
             case EditorContextMenuModel.CreatePrefabFromSelectionPath: OpenCreatePrefabFromSelectionDialog(state); break;
             case EditorContextMenuModel.UnpackPrefabPath: UnpackSelection(state); break;
             case EditorContextMenuModel.CreateEmptyPrefabPath: OpenCreateEmptyPrefabDialog(); break;
@@ -1424,6 +1731,117 @@ public sealed class EditorOverlay
     /// enabled state).</summary>
     private bool SelectionIsPrefabInstance() =>
         TryGetSelectedRoot(out var root) && root.Has<PrefabInstanceComponent>();
+
+    // ─── Scene layers (layers wave): create / rename / reorder — the Entities tree is the layers panel ───
+
+    /// <summary>Whether the selection is a scene LAYER entity (drives the layer menu verbs).</summary>
+    private bool SelectionIsLayer() =>
+        TryGetSelectedRoot(out var root) && root.Has<MonoDreams.Component.Level.SceneLayerComponent>();
+
+    /// <summary>Whether the selection is a PAINT layer (a layer carrying a tile grid).</summary>
+    private bool SelectionIsPaintLayer() =>
+        TryGetSelectedRoot(out var root)
+        && root.Has<MonoDreams.Component.Level.SceneLayerComponent>()
+        && root.Has<MonoDreams.Component.Level.TileGridComponent>();
+
+    /// <summary>Creates a new scene layer (undoable), names it uniquely ("Layer 2", …), puts it in
+    /// FRONT (highest order), makes it the ACTIVE layer, and selects it so the Inspector shows its
+    /// settings. A PAINT layer is born with the screen-supplied tile-grid defaults (values + rules).</summary>
+    public void CreateSceneLayer(bool paint)
+    {
+        if (paint && _createTileGrid == null)
+        {
+            Notifications.Notify("This screen supplies no paint-layer defaults", EditorNotifySeverity.Warning);
+            return;
+        }
+
+        var nextOrder = 0;
+        foreach (var layer in MonoDreams.System.Level.SceneLayerSystem.OrderedLayers(_world))
+        {
+            var sceneLayer = layer.Get<MonoDreams.Component.Level.SceneLayerComponent>();
+            if (sceneLayer.ScreenSpace) continue; // the HUD grouping stays above every world layer
+            nextOrder = Math.Max(nextOrder, sceneLayer.Order + 1);
+        }
+        var name = EntityNaming.UniqueName(_world, paint ? "Indexed Layer" : "Layer");
+
+        var created = default(Entity);
+        History.Push(new CreateEntityCommand(_world, Serializer, w =>
+        {
+            created = w.CreateEntity();
+            created.Set(new EntityInfoComponent("Layer", name));
+            created.Set(new TransformComponent(Vector2.Zero));
+            created.Set(new MonoDreams.Component.Level.SceneLayerComponent { Order = nextOrder });
+            if (paint) created.Set(_createTileGrid!());
+            return created;
+        }));
+
+        if (created.IsAlive)
+        {
+            ClearWorldSelection();
+            created.Set(new SelectedComponent());
+            _shellState.ActiveLayer = created;
+        }
+        Notifications.Notify($"Created {(paint ? "paint layer" : "layer")} '{name}'", EditorNotifySeverity.Success);
+    }
+
+    /// <summary>Opens the rename modal for the selected layer (the create-prefab name-dialog
+    /// machinery; the sanitized name lands on the layer's EntityInfo).</summary>
+    private void OpenRenameLayerDialog()
+    {
+        if (!TryGetSelectedRoot(out var layer) || !layer.Has<MonoDreams.Component.Level.SceneLayerComponent>())
+        {
+            Notifications.Notify("Select a layer to rename", EditorNotifySeverity.Warning);
+            return;
+        }
+        Dialog.OpenCreatePrefab("Rename Layer", "layer", _ => false, (name, _) =>
+        {
+            if (!layer.IsAlive) return;
+            var info = layer.Get<EntityInfoComponent>();
+            layer.Set(new EntityInfoComponent(info.Type, name));
+            History.MarkDirty();
+            Notifications.Notify($"Renamed layer to '{name}'", EditorNotifySeverity.Success);
+        });
+    }
+
+    /// <summary>Enters the Autotile Rules WORKSPACE (WS) bound to the selected-or-active Indexed
+    /// layer when there is one — the layer menu's "Edit Autotile Rules…" jump; with no such layer
+    /// the workspace still opens (it lists every rule set and shows the empty state).</summary>
+    private void OpenLayerRulesEditor(GameState state)
+    {
+        if (state.RunMode == RunMode.Play)
+        {
+            Notifications.Notify("Pause to edit autotile rules", EditorNotifySeverity.Warning);
+            return;
+        }
+        if (TryGetSelectedRoot(out var layer) && layer.Has<MonoDreams.Component.Level.TileGridComponent>())
+            RulesEditor.Open(layer);
+        else if (_shellState.ActiveLayer.IsAlive &&
+                 _shellState.ActiveLayer.Has<MonoDreams.Component.Level.TileGridComponent>())
+            RulesEditor.Open(_shellState.ActiveLayer);
+        else
+            RulesEditor.OpenWorkspace();
+    }
+
+    /// <summary>Moves the selected layer one step forward (+1) or back (−1) by swapping
+    /// <c>Order</c> with its neighbor. The draw remap re-derives depths next frame.</summary>
+    private void MoveSelectedLayer(int delta)
+    {
+        if (!TryGetSelectedRoot(out var layer) || !layer.Has<MonoDreams.Component.Level.SceneLayerComponent>())
+            return;
+        var ordered = MonoDreams.System.Level.SceneLayerSystem.OrderedLayers(_world);
+        var index = ordered.IndexOf(layer);
+        var target = index + delta;
+        if (index < 0 || target < 0 || target >= ordered.Count) return;
+
+        var a = layer.Get<MonoDreams.Component.Level.SceneLayerComponent>();
+        var b = ordered[target].Get<MonoDreams.Component.Level.SceneLayerComponent>();
+        // Normalize orders to indices first (ties collapse), then swap the two slots.
+        for (var i = 0; i < ordered.Count; i++)
+            ordered[i].Get<MonoDreams.Component.Level.SceneLayerComponent>().Order = i;
+        a.Order = target;
+        b.Order = index;
+        History.MarkDirty();
+    }
 
     private void ClearWorldSelection()
     {
@@ -2055,8 +2473,9 @@ public sealed class EditorOverlay
                     Logger.Warning("[level-editor] RefreshCatalog: this screen composes no palette.");
                 else
                 {
-                    Palette.Refresh();        // re-scan the asset drop folder
+                    Palette.Refresh();        // re-scan the asset drop folder + re-skin placed sprites
                     Palette.RefreshPrefabs(); // AND the prefab shelf (PF-F — one refresh action does both)
+                    TileBake.InvalidateAll(); // AND re-bake painted grids (tilesets may have changed)
                     Notifications.Notify("Refreshed assets + prefabs", EditorNotifySeverity.Info);
                 }
                 break;
@@ -2423,18 +2842,40 @@ public sealed class EditorOverlay
             return;
         }
 
+        const string workspacePrefix = "workspace:";
+        if (name.StartsWith(workspacePrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            // workspace:level-editor | workspace:autotile-rules — the top bar tab strip's twin (WS).
+            var verb = name.Substring(workspacePrefix.Length).Trim().ToLowerInvariant();
+            switch (verb)
+            {
+                case "level-editor": case "level": case "editor":
+                    SetActiveWorkspace(EditorWorkspace.LevelEditor, state); break;
+                case "autotile-rules": case "rules":
+                    SetActiveWorkspace(EditorWorkspace.AutotileRules, state); break;
+                default:
+                    Logger.Warning(
+                        $"[level-editor] Editor-op '{name}': expected workspace:level-editor|autotile-rules.");
+                    break;
+            }
+            return;
+        }
+
         if (name.StartsWith(viewPrefix, StringComparison.OrdinalIgnoreCase))
         {
             // view:camera — snap the free editor VIEW onto the scene camera entity (CM), the headless
             // twin of the Scene-header nav-corner button. view:frame — centre + zoom-fit the VIEW on all
-            // content (UX3-E), the headless twin of the Home shortcut (both call the shared CameraNav).
+            // content (UX3-E, the Home shortcut's twin). view:selected — centre on the selection (HP,
+            // the Entities panel focus button's twin). All call the shared CameraNav.
             var verb = name.Substring(viewPrefix.Length).Trim();
             if (string.Equals(verb, "camera", StringComparison.OrdinalIgnoreCase))
                 DispatchToolbarAction(EditorToolbarAction.CameraView, state);
             else if (string.Equals(verb, "frame", StringComparison.OrdinalIgnoreCase))
                 _cameraNav.FrameScene();
+            else if (string.Equals(verb, "selected", StringComparison.OrdinalIgnoreCase))
+                _cameraNav.FrameSelected();
             else
-                Logger.Warning($"[level-editor] Editor-op '{name}': expected view:camera or view:frame.");
+                Logger.Warning($"[level-editor] Editor-op '{name}': expected view:camera, view:frame or view:selected.");
             return;
         }
 
@@ -2644,6 +3085,24 @@ public sealed class EditorOverlay
             return;
         }
 
+        const string rulesPrefix = "rules:";
+        if (name.StartsWith(rulesPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            DispatchRulesOp(name.Substring(rulesPrefix.Length).Trim(), name, state);
+            return;
+        }
+
+        const string paintPrefix = "paint:";
+        if (name.StartsWith(paintPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            // paint:<valueName> arms the brush (paint:erase = the eraser, paint:none disarms).
+            if (Palette == null)
+                Logger.Warning($"[level-editor] Editor-op '{name}': this screen composes no palette.");
+            else
+                Palette.ArmPaintByName(name.Substring(paintPrefix.Length).Trim());
+            return;
+        }
+
         if (name.StartsWith(palettePrefix, StringComparison.OrdinalIgnoreCase))
         {
             if (Palette == null)
@@ -2714,6 +3173,7 @@ public sealed class EditorOverlay
             case "scenes": _leftPanel.SetActiveTab(EditorPanelTab.Scenes); break;
             case "assets": _shellState.ActiveBottomTab = EditorBottomTab.Assets; break;
             case "prefabs": _shellState.ActiveBottomTab = EditorBottomTab.Prefabs; break;
+            case "paint": _shellState.ActiveBottomTab = EditorBottomTab.Paint; break;
             default:
                 Logger.Warning(
                     $"[level-editor] Editor-op '{name}': expected panel:tab <entities|systems|scenes|assets|prefabs>.");

@@ -290,6 +290,71 @@ is exercised end-to-end by `LDtkLevelTests` and `BlenderLevelTests`.
 content-pipeline DLL to MGCB via `/reference:`"; foundation — "The platform
 (backend + OS services) is selected by the head project".
 
+## The paint grid is authored cells + values; everything visible/collidable is a bake product
+
+`TileGridComponent` (pixel-art wave — the LDtk-IntGrid analog, under `Component/Level/`) is the
+scene's paintable logical grid: a sparse `Cells` map (packed cell → value id) plus the
+`TilePaintValue` definitions (name, overlay color, collision layers/passivity/identity, tileset key,
+autotile rule DSL, layer depth). The component is PURE AUTHORED DATA and serializes as
+`core.TileGrid` (one-data-model: no file block); the grid ENTITY's transform is the one anchor —
+cell (0,0) sits at it, so moving the entity slides the whole painted terrain. Everything the player
+sees or collides with is DERIVED: `TileGridBakeSystem` (level-editor module, beside the reader it
+serves) disposes + re-creates `BakedProductComponent` children on component added/changed — per-cell
+tile SPRITES whose source rect comes from the value's 4-bit exposure autotile rules
+(`TileGridBaking.NeighborMask`/`ParseRules`/`PickTile` — U=1 R=2 D=4 L=8, SET = same-value neighbor;
+alternates picked by a deterministic cell hash), and GREEDY-MERGED collider rectangles
+(`TileGridBaking.MergeRectangles` — never per-cell: flush-adjacent colliders seam-catch swept AABBs,
+the physics premise). A game hook (`configureCollider`) attaches gameplay components per value
+(a hazard marker on spike rects) so the module never references a game type. The bake registers in
+BOTH the editor and the game (a loaded scene's grid bakes at boot, before the first physics frame);
+CHANGED events debounce `QuietFrames` so paint strokes don't thrash; added events bake immediately.
+
+**Why:** painting logical cells that derive art + collision is the LDtk/Tiled workflow (colliders
+separate from art, rules pick the tile); baking keeps the scene file small (cells, not thousands of
+tile entities) and makes iteration free — replace the tileset PNG or edit a rule and the next bake
+re-skins the world.
+**Breaks:** serializing bake products doubles the world on every load (the writer's
+`BakedProductComponent` exclusion is the guard); per-cell colliders seam-catch the swept AABB; a
+bake that runs only in the editor ships a scene the game can't collide with; a non-deterministic
+alternate pick reshuffles the terrain look every repaint.
+**Tests:** none yet (verified end-to-end by the Gmtk2026 paint-verification op runs: paint → save →
+boot → autotiled render + painted-wall collision + painted-spike hazard).
+**Depends on:** level-editor — "The editor Save writes versioned `.mdscene` …" (the grid is ordinary
+component state), "Trigger zones are Passive colliders …" (the same collider conventions); the
+physics premise "one collider per walkable stretch".
+
+## Scene layers are entities; member draw order derives from (layer order, within-layer key)
+
+`SceneLayerComponent` (layers wave) makes the designer's LAYER an ordinary scene ENTITY (the
+camera precedent): its name is its `EntityInfoComponent.Name`, its members are its `ChildOf`
+children, its kind is DERIVED (a layer carrying `TileGridComponent` is an Indexed/Paint layer,
+else Sprites), and it serializes as `core.SceneLayer` (`order`, `visible`, `locked`,
+`screenSpace`). The load-bearing depth rule: a member sprite's persisted
+`SpriteInfoComponent.LayerDepth` is reinterpreted as its WITHIN-layer position (0..1) and
+`SceneLayerSystem` — woven into the draw prep between `SpritePrepSystem` and `YSortSystem` (the
+layer-depth ownership chain gains one stage) — computes the final `DrawComponent.LayerDepth` as
+`layerSlice.min + key * slice.width`, slicing `BandMin..BandMax` evenly across layers by `Order`.
+REORDERING layers therefore never rewrites member data (member depths are layer-relative); hiding
+a layer draws its members fully transparent (post-prep color zero — no render/culling query
+changes); entities on NO layer pass through with their authored depths (full backward
+compatibility, legacy scenes untouched). Runs in the editor AND the game (a hidden layer ships
+hidden). A `screenSpace` layer (the HUD grouping) is organizational only: EXCLUDED from the band
+slicing — its members author in virtual HUD coordinates and keep their own depths/pass (the
+editor's Edit-mode camera-frame preview is `level-editor`'s `HudPreviewSystem`, not this system).
+
+**Why:** designer-created, renamable, reorderable layers are the Figma/Aseprite/LDtk model the
+editor's Entities tree exposes; entity-membership via `ChildOf` gives free tree grouping,
+rename-safety (references are entity links, not strings), serialization (the parent index already
+round-trips), and lifecycle.
+**Breaks:** deriving member depths by REWRITING their source fields on reorder churns every member
+row in the diff (the within-layer-key model is what keeps a reorder a one-line change); a
+visibility mechanism that fights `CullingSystem` over `VisibleComponent` flickers.
+**Tests:** none yet (verified by the Gmtk2026 layers op runs: create/rename/reorder, member
+parenting on placement, hidden-layer render, save/load round-trip).
+**Depends on:** this file — "The paint grid is authored cells + values…" (a Paint layer IS its
+grid); rendering — "Layer depth ownership" (the chain this system joins); level-editor — the
+layers-wave UX premise.
+
 ## Known limitations (acknowledged gaps)
 
 - **Hot reload doesn't fully work** — adding `CurrentLevelComponent`

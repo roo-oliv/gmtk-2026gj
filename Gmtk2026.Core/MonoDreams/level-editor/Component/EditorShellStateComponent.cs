@@ -5,6 +5,21 @@ using MonoDreams.LevelEditor.UI;
 
 namespace MonoDreams.LevelEditor.Component;
 
+/// <summary>A top-level editor <b>workspace</b> (WS — the Blender workspace-tab model): the whole
+/// window switches between task-oriented layouts via the tab strip at the window top bar's LEFT.
+/// <see cref="LevelEditor"/> is the familiar shell (viewport + panels + shelf);
+/// <see cref="AutotileRules"/> is the full-view rules editor (its own pane disposition — rule-set
+/// list, case editor, tileset panel). Session state, never serialized.</summary>
+public enum EditorWorkspace
+{
+    /// <summary>The level-editing shell: viewport, Entities/Systems/Scenes panels, Inspector, shelf.</summary>
+    LevelEditor,
+
+    /// <summary>The autotile-rules workspace: rule sets (paint-layer values) with their case → tile
+    /// mappings and tileset, edited visually or as the DSL.</summary>
+    AutotileRules,
+}
+
 /// <summary>A left-strip tab (region-agnostic by name so a future region can reuse it — UX2-B moved
 /// the tab group from the right strip to the left). <see cref="Entities"/> = the entity tree;
 /// <see cref="Systems"/> = the pipeline listing; <see cref="Scenes"/> = the scene catalog + project
@@ -32,6 +47,11 @@ public enum EditorBottomTab
     /// <summary>The prefab shelf (PF-D): <c>Content/Prefabs/*.mdprefab</c> as cards; click arms a linked
     /// instance for placement.</summary>
     Prefabs,
+
+    /// <summary>The paint shelf (pixel-art wave): the scene tile grid's <c>TilePaintValue</c>s as
+    /// color-swatch cards + the eraser; click arms the paint brush (<c>EditorToolMode.GroundPaint</c>)
+    /// and switches the viewport to the colored-blocks paint view.</summary>
+    Paint,
 }
 
 /// <summary>Which shell drag interaction currently owns the pointer — the SINGLE ownership token so a
@@ -225,11 +245,22 @@ public sealed class EditorShellStateComponent
     public int StatusBarHeightPt => EditorChromeLayout.StatusBarHeight;
 
     // ── Active tabs (one per region) ─────────────────────────────────────────────────────────────
+    /// <summary>The active top-level WORKSPACE (WS — the window top bar's left tab strip): the whole
+    /// window switches between the Level Editor shell and the Autotile Rules view. Editing state
+    /// stays put across a switch (selection, history, active layer) — only the presented panes change.</summary>
+    public EditorWorkspace ActiveWorkspace = EditorWorkspace.LevelEditor;
+
     /// <summary>The left strip's active tab (default <see cref="EditorPanelTab.Entities"/>).</summary>
     public EditorPanelTab ActiveLeftTab = EditorPanelTab.Entities;
 
     /// <summary>The bottom shelf's active tab (default — and only — <see cref="EditorBottomTab.Assets"/>).</summary>
     public EditorBottomTab ActiveBottomTab = EditorBottomTab.Assets;
+
+    /// <summary>The ACTIVE scene layer (pixel-art layers wave — the Aseprite/LDtk model): the layer
+    /// new placements parent to and the paint brush paints into. Set by the Entities panel's layer
+    /// rows; a dead/default Entity means "no layer" (placements auto-create one). Editor session
+    /// state, never serialized.</summary>
+    public DefaultEcs.Entity ActiveLayer;
 
     // ── The viewport tab strip (PF-B) ──────────────────────────────────────────────────────────────
     /// <summary>The ordered viewport-tab descriptors — the tab strip's <b>render source</b> (the strip

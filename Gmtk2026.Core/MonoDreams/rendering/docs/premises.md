@@ -671,6 +671,35 @@ color on the stroke triggers the premultiplied-alpha brightness bug above.
 "`DrawComponent.Type` is mutually exclusive"; "The mesh render path uses
 premultiplied alpha — UI fills must be opaque".
 
+## `SpriteAnimationSystem` mutates `SpriteInfoComponent` SOURCE fields only, in the update pipeline
+
+`SpriteAnimationComponent` (pure data: `Frames[]` of `(AssetKey, Source, Duration)`,
+`DefaultFrameDuration`, `Loop`, `Playing`, `Speed`, plus runtime `Time`/`FrameIndex`) is advanced
+by `SpriteAnimationSystem`, which writes the current frame's texture/source back onto the entity's
+`SpriteInfoComponent` (`SpriteSheet`/`AssetKey`/`Source`, and `Size` only when the sprite was
+rendering unscaled). It is an UPDATE-pipeline system — registered with the game-logic block, before
+the draw prep — and never touches `DrawComponent` or adds a render path. Frame textures resolve
+through an injected `Func<string, Texture2D?>` (the screen's content-or-`file:` resolver), lazily,
+memoized by the resolver itself. A frame `Source` of `Rectangle.Empty` means "the whole frame
+texture" — the one-PNG-per-frame pixel-art convention, resolved when the frame is applied. A
+non-looping animation holds its last frame and clears `Playing`.
+
+**Edit-time policy is `Freeze`.** In an editor-capable screen the system is registered
+`GatedSystem(…, Freeze)`: in `RunMode.Edit` sprites hold their authored frame (frame 0 after a
+load), so scene saves stay byte-stable and prefab override diffs never see an animation-churned
+`SpriteInfoComponent` as a phantom override. Press the transport's Play to preview animations.
+
+**Why:** the frame swap is SOURCE-field mutation exactly like game logic writing a sprite tint —
+the render pipeline re-derives per frame; a parallel "animated sprite" draw type would fork the
+renderer (the unified-`DrawComponent` invariant). Serialization persists the authored fields only
+(see `level-editor/docs/scene-format.md`, `core.SpriteAnimation`) so `load → save` is a fixed point.
+**Breaks:** running the system un-gated in Edit bakes a random frame into saves and turns
+inherited prefab sprites into phantom overrides; persisting `Time`/`FrameIndex` breaks the
+byte-stable fixed point; resolving textures eagerly at load would defeat the drop-folder loop.
+**Tests:** none yet (exercised by the Gmtk2026 editor/game screens' shared registration).
+**Depends on:** "`DrawComponent` is the only render component"; "Layer-depth ownership pipeline";
+level-editor — "Prefabs are LINKED instances … (PF-C)" (the diff the Freeze policy protects).
+
 ## Open questions
 
 - **Same-Y flicker in practice** — has this surfaced? If so, the

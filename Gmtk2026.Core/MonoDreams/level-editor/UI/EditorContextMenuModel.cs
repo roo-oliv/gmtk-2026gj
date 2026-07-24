@@ -81,11 +81,15 @@ public static class EditorContextMenuModel
     public const string AddEmptyPath = "add-empty";
     public const string CreateScenePath = "create-scene";
 
-    // Add Collider ▸ Box / Polygon (colliders-as-entities): creates a CHILD collider entity of the
-    // selection (the toolbar +Box/+Poly twin). The submenu path is the parent; the leaves dispatch.
+    // Collider ▸ Box / Polygon / Add Vertex / Remove — the selection's collider authoring verbs
+    // (WS: the whole tool set lives HERE now; the out-of-context window-bar text buttons
+    // +Box/+Poly/-Col/+Vtx were retired — the actions + dispatch remain, fired from this submenu
+    // and the collider:* ops). The submenu path is the parent; the leaves dispatch.
     public const string AddColliderSubmenuPath = "collider";
     public const string AddColliderBoxPath = "collider/add-box";
     public const string AddColliderPolygonPath = "collider/add-polygon";
+    public const string AddVertexPath = "collider/add-vertex";
+    public const string RemoveColliderPath = "collider/remove";
 
     // Prefab paths (PF-D). The card paths carry the prefab id as a suffix (the card knows which prefab).
     public const string CreatePrefabFromSelectionPath = "prefab/from-selection";
@@ -93,6 +97,15 @@ public static class EditorContextMenuModel
     public const string CreateEmptyPrefabPath = "prefab/create-empty";
     public const string PrefabEditPathPrefix = "prefab-edit:";
     public const string PrefabDeletePathPrefix = "prefab-delete:";
+
+    // Scene-layer paths (layers wave): create the designer's layers, rename, and reorder. Kind is
+    // derived from what the layer carries (a Paint layer is born WITH a tile grid).
+    public const string NewSpritesLayerPath = "layer/new-sprites";
+    public const string NewPaintLayerPath = "layer/new-paint";
+    public const string RenameLayerPath = "layer/rename";
+    public const string LayerUpPath = "layer/up";
+    public const string LayerDownPath = "layer/down";
+    public const string EditLayerRulesPath = "layer/rules";
 
     /// <summary>The entity context menu (the viewport right-click AND the header <c>Entity ▾</c>
     /// dropdown — one model, two anchors): <b>Order ▸</b> (Bring Forward / Send Backward),
@@ -102,28 +115,54 @@ public static class EditorContextMenuModel
     /// prefab instance root, <paramref name="isPrefabInstance"/>) — a separator, then <b>Delete</b>
     /// (<see cref="EditorMenuItem.Danger"/>). Every selection-gated item is disabled when nothing is
     /// selected, so the header dropdown reads inert with no selection.</summary>
-    public static IReadOnlyList<EditorMenuItem> EntityMenu(bool hasSelection, bool isPrefabInstance = false) => new[]
+    public static IReadOnlyList<EditorMenuItem> EntityMenu(bool hasSelection, bool isPrefabInstance = false,
+        bool isLayer = false, bool isPaintLayer = false)
     {
-        OrderSubmenu(hasSelection),
-        AddColliderSubmenu(hasSelection),
-        Separator(),
-        new EditorMenuItem
+        var items = new List<EditorMenuItem>();
+        if (isLayer)
+        {
+            // Layer verbs (layers wave) ABOVE the generic entity items: rename, reorder, and — for a
+            // Paint layer — its autotile rules editor.
+            items.Add(new EditorMenuItem
+            {
+                Kind = EditorMenuItemKind.Action, Label = "Rename Layer…", Path = RenameLayerPath,
+            });
+            items.Add(new EditorMenuItem
+            {
+                Kind = EditorMenuItemKind.Action, Label = "Move Layer Up", Path = LayerUpPath,
+            });
+            items.Add(new EditorMenuItem
+            {
+                Kind = EditorMenuItemKind.Action, Label = "Move Layer Down", Path = LayerDownPath,
+            });
+            if (isPaintLayer)
+                items.Add(new EditorMenuItem
+                {
+                    Kind = EditorMenuItemKind.Action, Label = "Edit Autotile Rules…", Path = EditLayerRulesPath,
+                });
+            items.Add(Separator());
+        }
+        items.Add(OrderSubmenu(hasSelection));
+        items.Add(AddColliderSubmenu(hasSelection));
+        items.Add(Separator());
+        items.Add(new EditorMenuItem
         {
             Kind = EditorMenuItemKind.Action, Label = "Create Prefab from Selection…",
             Path = CreatePrefabFromSelectionPath, Enabled = hasSelection,
-        },
-        new EditorMenuItem
+        });
+        items.Add(new EditorMenuItem
         {
             Kind = EditorMenuItemKind.Action, Label = "Unpack Prefab", Path = UnpackPrefabPath,
             Enabled = isPrefabInstance, Danger = true,
-        },
-        Separator(),
-        new EditorMenuItem
+        });
+        items.Add(Separator());
+        items.Add(new EditorMenuItem
         {
             Kind = EditorMenuItemKind.Action, Label = "Delete", Path = DeletePath,
             Enabled = hasSelection, Danger = true,
-        },
-    };
+        });
+        return items;
+    }
 
     /// <summary>The per-card prefab menu on the Prefabs shelf (PF-D): <b>Edit Prefab</b> (opens its tab)
     /// and <b>Delete</b> (<see cref="EditorMenuItem.Danger"/>, file delete with a confirm). Both paths
@@ -165,8 +204,32 @@ public static class EditorContextMenuModel
         {
             Kind = EditorMenuItemKind.Action, Label = "Add Empty Entity", Path = AddEmptyPath,
         });
+        // The layer creators (layers wave): always available — the Entities tree IS the layers
+        // panel (Figma model), so its background menu is where new layers are born.
+        items.Add(Separator());
+        items.Add(new EditorMenuItem
+        {
+            Kind = EditorMenuItemKind.Action, Label = "New Entity Layer", Path = NewSpritesLayerPath,
+        });
+        items.Add(new EditorMenuItem
+        {
+            Kind = EditorMenuItemKind.Action, Label = "New Indexed Layer", Path = NewPaintLayerPath,
+        });
         return items;
     }
+
+    /// <summary>The Entities-panel header's <b>+ Add</b> dropdown (HP — anchored below the + button):
+    /// what can be born into the scene — an empty entity, or a layer by KIND (an <b>Entity Layer</b>
+    /// holds placed sprites/props; an <b>Indexed Layer</b> is painted — cells map to assets through
+    /// its rule sets). The kind choice lives right in the dropdown (one hop; the LDtk "what kind of
+    /// layer?" question answered at creation).</summary>
+    public static IReadOnlyList<EditorMenuItem> AddMenu() => new[]
+    {
+        new EditorMenuItem { Kind = EditorMenuItemKind.Action, Label = "Empty Entity", Path = AddEmptyPath },
+        Separator(),
+        new EditorMenuItem { Kind = EditorMenuItemKind.Action, Label = "Entity Layer", Path = NewSpritesLayerPath },
+        new EditorMenuItem { Kind = EditorMenuItemKind.Action, Label = "Indexed Layer", Path = NewPaintLayerPath },
+    };
 
     /// <summary>The Scenes-panel context menu (UX2-D §4): <b>Create Empty Scene…</b> (opens the small
     /// name modal on the dialog machinery).</summary>
@@ -270,16 +333,25 @@ public static class EditorContextMenuModel
 
     private static EditorMenuItem AddColliderSubmenu(bool enabled) => new()
     {
-        Kind = EditorMenuItemKind.Submenu, Label = "Add Collider", Path = AddColliderSubmenuPath, Enabled = enabled,
+        Kind = EditorMenuItemKind.Submenu, Label = "Collider", Path = AddColliderSubmenuPath, Enabled = enabled,
         Submenu = new[]
         {
             new EditorMenuItem
             {
-                Kind = EditorMenuItemKind.Action, Label = "Box", Path = AddColliderBoxPath, Enabled = enabled,
+                Kind = EditorMenuItemKind.Action, Label = "Add Box", Path = AddColliderBoxPath, Enabled = enabled,
             },
             new EditorMenuItem
             {
-                Kind = EditorMenuItemKind.Action, Label = "Polygon", Path = AddColliderPolygonPath, Enabled = enabled,
+                Kind = EditorMenuItemKind.Action, Label = "Add Polygon", Path = AddColliderPolygonPath, Enabled = enabled,
+            },
+            new EditorMenuItem
+            {
+                Kind = EditorMenuItemKind.Action, Label = "Add Vertex", Path = AddVertexPath, Enabled = enabled,
+            },
+            new EditorMenuItem
+            {
+                Kind = EditorMenuItemKind.Action, Label = "Remove Collider", Path = RemoveColliderPath,
+                Enabled = enabled, Danger = true,
             },
         },
     };

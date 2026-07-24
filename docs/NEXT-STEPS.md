@@ -158,11 +158,149 @@ Load-time `BindScene` wiring (optional bound-scene load + Scenes catalog). Code-
 deliberately NOT `SceneObjectComponent`-tagged (the Demos pattern) — Save captures only editor-authored
 entities, so the boot-time scene load never doubles the code-built props.
 
+### Pixel-art authoring wave — DONE (palette, layers, animations, prefab fixes)
+
+The editor is now a real level-design surface for pixel art (`Gameplay/GameplayLayers.cs` is the
+single game-side authoring surface both screens share):
+
+- **Asset palette over `Content/Art/`** (committed drop folder, `Content/Art/MANIFEST.md` documents
+  the conventions): the editor scans + loads the SOURCE tree when the project resolves — drop a PNG,
+  press the toolbar Refresh, place it, **no rebuild**. `file:` keys resolve source-first in dev game
+  runs too and fall back to the output copy (`Content/Art/**` is csproj-copied); web/ship still
+  wants the MGCB graduation (Save warns; `SceneLint` lists the keys).
+- **Tilesets**: a `(32x32)`-style filename auto-slices into per-cell palette cards (PNG IHDR
+  dimensions only — the scan never decodes); `slices.json` sidecars override. Card labels show the
+  distinguishing tail (`r00c01`), not a truncated folder path.
+- **Animations (new engine primitive)**: a `Name.anim/` folder of numbered PNGs becomes ONE
+  animated palette card; placing it adds `core.SpriteAnimation` (frames as `file:` keys, 0.12s
+  default, looping) driven by the new `SpriteAnimationSystem` (rendering module — mutates
+  `SpriteInfoComponent` SOURCE fields; serializer `core.SpriteAnimation` registered engine-side).
+  It runs inside the gameplay pausable block in `GameplayScreen` and is **Freeze-gated in the
+  editor** (authored sprites hold frame 0 in Edit — press ▶ Play to preview; keeps saves + prefab
+  diffs byte-stable).
+- **LDtk/Tiled-style layers**: `GameplayLayers.GameLayer` (Background/BackDecor/Terrain/Decor/
+  Markers/Characters/Effects/Foreground/Cursor) is the ONE `DrawLayerMap` both screens build; the
+  palette's band selector exposes the five ART bands. Colliders are separate from art: the palette's
+  **Triggers section** places the gameplay markers one-click — Solid Box (layers [0,4] passive),
+  Thorns (+`gmtk.Hazard`), Boss Gate (+`gmtk.Gate`), Exit (+`gmtk.Goal`), Player Spawn / Chest Spot /
+  Walker / Flyer / Lunger / Boss (collision-less markers + their `gmtk.*` component via the new
+  `TriggerType.Configure` hook; `TriggerType.ActiveLayers` scopes the box). Same `EntityInfo.Type`
+  strings as `tools/gen_proto_level.py`, so authored and generated markers are indistinguishable.
+- **Pixel-art defaults**: snap ON, 32px grid (= the snap step = the displayed grid; overlay ON),
+  hold-drag paints one tile per grid cell (stroke spacing = grid step when snap is on, per-stroke
+  visited-cell dedup, and a cross-stroke guard: re-clicking a filled cell is a logged no-op).
+- **Prefab bugs fixed**: (1) `GameplayScreen`'s reader now wires the `PrefabExpander` + `file:`
+  texture loader — an editor-authored scene with prefab instances / palette art **boots in the
+  game** (it used to fail loud at load); (2) the shelf's layout cache now keys on the active bottom
+  tab, so the Prefabs tab always lays out its cards (the "prefab shelf shows nothing" symptom);
+  (3) prefab card thumbnails/ghosts resolve content-key sprites through the loader's new content
+  fallback (no more magenta `Textures/pixel` cards).
+- Engine premises updated in place (`level-editor/docs/premises.md`, `rendering/docs/premises.md`,
+  `scene-format.md`) — the vendored fork is the source of truth; upstream these when convenient.
+
+### Paint wave — DONE (IntGrid painting, autotiling, auto-colliders, live previews)
+
+The LDtk-style workflow on top of the palette wave:
+
+- **Paint tab + brush.** The shelf's third tab lists the grid's paint values (Wall, Spikes) as
+  color-swatch cards + an Eraser; click arms the brush, hold-drag paints cells (fast drags
+  interpolate — no holes), one undo step per stroke. First paint auto-creates the scene's
+  `PaintGrid` entity from `GameplayLayers.CreateTileGrid()`.
+- **Paint VIEW.** While the Paint tab is active the viewport overlays every painted cell as a
+  translucent colored block + a brush preview on the cursor cell; switch to Assets and you see
+  exactly what the player sees. Ops: `panel:tab paint`, `paint:Wall|Spikes|erase|none`.
+- **Autotiling.** A paint value carries a tileset + a 16-case exposure rule DSL
+  (`GameplayLayers.TerrainAutotileRules` maps the Treasure Hunters Terrain sheet: 3×3 island,
+  column, row caps, isolated block, top/interior random alternates). "If the tile above is not
+  wall → ground top" is exactly the U-bit of the mask. Rules/values are Inspector-editable per
+  scene (they live on the grid component).
+- **Auto-colliders.** The bake greedy-merges painted cells into the FEWEST rectangles per value —
+  Wall bakes passive [Solid, EnemySolid] boxes, Spikes bakes [Hazard] boxes + `gmtk.Hazard` via
+  the `ConfigureTileCollider` hook. Verified in-game: the player stands on painted terrain and
+  painted spikes hurt ("Thorns! -15 HP"). Bake products NEVER serialize — the scene stores cells +
+  values only; every load re-derives, so updating a tileset PNG or a rule re-skins the world
+  (Blender-material iteration). `TileGridBakeSystem` runs in BOTH screens.
+- **Live previews.** Animated asset cards, prefab cards (animated dominant sprite), and the
+  placement ghost all cycle frames in the shelf; toolbar Refresh re-skins placed `file:` sprites +
+  re-bakes grids in one action.
+- **Headless-channel fix.** `CursorPositionSystem.SkipDerivation` (paired with
+  `CursorInputSystem.SkipHardwareRead`) keeps injected op-cursor state authoritative — required
+  for scripted paint/placement runs now that the palette is woven after `cursorPosition`.
+
+Follow-ups (named, not blocking): an in-editor rule EDITOR beyond the Inspector's DSL string; a
+prefab-stamp render mode per paint value (v1 renders tiles/colliders only); marching-squares-style
+8-bit masks for inside corners (the sheet has the pieces); per-value brush sizes.
+
+### Layers wave — DONE (editor-over-gameplay, scene layers, dual rules editor, restart undo)
+
+- **The editor runs over the REAL game now** (CORE_TENETS §9 finally realized): `EditorScreen` is
+  deleted; `GameplayScreen` composes the `EditorOverlay` under the flag (gameplay blocks
+  Freeze-gated, overlay-provided cursor, `RebuildCodeContent` respawns player/HUD). ▶ Play in the
+  editor plays the actual game with the player; Restart reloads scene + code content — and is
+  **one-level undoable** (a pre-restart world snapshot rides a `RestartUndoCommand`; Ctrl+Z brings
+  discarded edits back).
+- **Scene layers** (`core.SceneLayer` entities — name/order/visible/locked): the Entities panel is
+  the layers panel (layers on top, eye/lock click zones, `>` marks the ACTIVE layer, `(paint)`
+  kind suffix); context menus create (New Layer / New Paint Layer), rename (name modal), reorder
+  (Move Up/Down); members parent to their layer (`ChildOf`), and their serialized `layerDepth`
+  becomes a WITHIN-layer key — the draw remap (`SceneLayerSystem`, both screens) derives final
+  depths from layer order, so reordering never rewrites member data and legacy layer-less content
+  is untouched. Hidden layers ship hidden.
+- **The shelf follows the active layer** (bands/chips/Paint tab retired): active Sprites layer →
+  asset/prefab cards place onto it (locked layer refuses); active Paint layer → its value cards +
+  the colored paint view. A legacy `PaintGrid` upgrades to a Paint layer on first paint.
+- **Dual autotile rules editor** (layer menu ▸ Edit Autotile Rules…, ops `rules:*`): 16 exposure
+  cases as 3×3 glyphs + real-art tile thumbnails, click-case-then-click-sheet to assign
+  (multi = random alternates), a live-synced DSL view, Save → immediate re-bake. Raw string still
+  editable in the Inspector.
+- **Grid**: quieter base, minors fade in density steps on zoom-out, majors persist.
+- Follow-ups (named): drag-to-reorder layers + drag entities between layers in the tree; undoable
+  visibility/lock toggles; glyph icons (eye/padlock meshes) for the text toggles; diagonal (8-bit)
+  masks for inside corners; per-case DSL text editing inside the modal.
+
+### Workspaces wave — DONE (top-bar workspace tabs, rules workspace, hierarchy glyphs, HUD layer)
+
+- **Workspace tabs** at the window top bar's left (`[Level Editor | Autotile Rules]`,
+  `WorkspaceTabStripSystem` + `EditorShellStateComponent.ActiveWorkspace`); Undo/Redo/Refresh
+  right-anchor in the same bar; the `+Box/+Poly/-Col/+Vtx` text buttons moved into the entity
+  menu's **Collider ▸** submenu (Add Box / Add Polygon / Add Vertex / Remove Collider).
+- **The Autotile Rules workspace** replaced the floating modal (`AutotileRuleEditorSystem`
+  reworked): left = rule-set list (every grid layer's values + `+ New Rule Set…` → the name
+  dialog), center = the 16 cases + Visual/DSL toggle, right = tileset binding (`Change Tileset…`
+  → filterable sheet picker) over the sheet grid. **Edits are live + undoable**
+  (`PaintValueEditCommand` / `AddPaintValueCommand`, keyed by stable value id) — no Save/Cancel,
+  the world re-skins as you click; the arrow value-switcher + its hint text are gone. Ops:
+  `workspace:*`, `rules:new/tileset` (plus the existing `rules:*`).
+- **Hierarchy polish**: layer rows lead with MESH glyphs — the ACTIVE radio (sets the placement/
+  brush target; the row body only selects), the eye, the padlock (`EditorIcons` Eye/Lock/Radio
+  set); the Entities tab gained a panel toolbar with **+ Add** (dropdown: Empty Entity / Entity
+  Layer / Indexed Layer) and **focus** (centre the view on the selection —
+  `CameraNavSystem.FrameSelected`, op `view:selected`). "Paint" is now "Indexed" in every label.
+- **The palette is editable in place**: the shelf's paint cards end with a **"+ New"** card (same
+  create flow as the workspace); `ArmPaintByName` prefers the ACTIVE layer's palette.
+- **HUD layer** (`SceneLayerComponent.ScreenSpace`): the game screen groups its code-built HUD
+  texts under a locked, never-serialized "HUD" layer (Blender-collections reading in the tree);
+  `HudPreviewSystem` projects them INTO the camera entity's frame while Paused ("fixed over the
+  camera, not the editor viewer") and restores the real HUD pass on Play; `SceneLayerSystem`
+  excludes screen-space layers from band slicing. Plain game byte-identical.
+- Follow-ups (named): register serializer stubs for `SceneObjectComponent`/`VisibleComponent`/
+  `DrawComponent` so world snapshots (Play, create-command captures) stop warning per entity;
+  HUD-preview support for SPRITE members (text-only today); a real two-option dialog for the
+  layer-kind question if the dropdown ever feels too thin; drag-to-reorder rule sets; the dirty
+  dot is latch-based (an undo back to the save point still reads dirty).
+
 ### Editor follow-up
 
 - **Gameplay under the editor.** When you add gameplay systems, wrap game-logic/physics/camera-follow
   in `GatedSystem(child, EditTimeBehavior.Freeze)` so they freeze in Edit; keep render/input/cursor/
   `HierarchySystem` ungated. The transport's Play button flips `RunMode` to run them in-editor.
+  (`logic.spriteAnim` in `EditorScreen` is the first Freeze-gated example.)
+- **Per-frame durations / events on animations.** `core.SpriteAnimation` is data-complete for
+  per-frame `duration`s (the Inspector can edit them); an `anim.json` sidecar for authoring
+  durations per folder, and animation EVENTS (footsteps, hit frames), are the obvious next steps.
+- **Web `file:` keys.** The web head has no source tree and no `Content/Art` copy — `file:` art is
+  magenta there until keys graduate to MGCB content. Fine for the jam's desktop loop; graduate
+  before a web build you care about.
 
 ## 2. Dialogue (`dialogue`, YarnSpinner) — if you want branching dialogue
 

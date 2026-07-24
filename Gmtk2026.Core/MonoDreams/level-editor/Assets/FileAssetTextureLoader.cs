@@ -37,20 +37,28 @@ public sealed class FileAssetTextureLoader
     private readonly Func<string, Stream?> _openStream;
     private readonly Func<Stream, Texture2D?> _decode;
     private readonly Func<Texture2D?> _createPlaceholder;
+    private readonly Func<string, Texture2D?>? _resolveContentKey;
 
     private readonly Dictionary<string, Texture2D?> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _missing = new();
     private Texture2D? _placeholder;
     private bool _placeholderCreated;
 
-    /// <summary>Production ctor: opens <c>contentRoot/relativePath</c> through
-    /// <c>TitleContainer.OpenStream</c>, decodes with <c>Texture2D.FromStream</c>, and generates
-    /// the magenta placeholder on <paramref name="graphicsDevice"/>.</summary>
-    public FileAssetTextureLoader(GraphicsDevice graphicsDevice, string contentRoot)
+    /// <summary>Production ctor: opens <c>contentRoot/relativePath</c> — through
+    /// <c>TitleContainer.OpenStream</c> for a content-relative root, or direct file IO for an
+    /// ABSOLUTE root (TitleContainer refuses rooted paths; an absolute root is the editor's
+    /// source-content-tree loader, desktop-only by construction) — decodes with
+    /// <c>Texture2D.FromStream</c>, and generates the magenta placeholder on
+    /// <paramref name="graphicsDevice"/>. <paramref name="resolveContentKey"/> (optional) serves
+    /// NON-<c>file:</c> keys (MGCB content keys) so mixed-key consumers — a prefab thumbnail
+    /// whose sprite uses a content key — resolve through this one loader.</summary>
+    public FileAssetTextureLoader(GraphicsDevice graphicsDevice, string contentRoot,
+        Func<string, Texture2D?>? resolveContentKey = null)
         : this(
-            relativePath => TitleContainer.OpenStream(Path.Combine(contentRoot, relativePath)),
+            relativePath => OpenContentStream(contentRoot, relativePath),
             stream => Texture2D.FromStream(graphicsDevice, stream),
-            () => CreateMagentaPlaceholder(graphicsDevice))
+            () => CreateMagentaPlaceholder(graphicsDevice),
+            resolveContentKey)
     {
     }
 
@@ -62,11 +70,22 @@ public sealed class FileAssetTextureLoader
     public FileAssetTextureLoader(
         Func<string, Stream?> openStream,
         Func<Stream, Texture2D?> decode,
-        Func<Texture2D?> createPlaceholder)
+        Func<Texture2D?> createPlaceholder,
+        Func<string, Texture2D?>? resolveContentKey = null)
     {
         _openStream = openStream ?? throw new ArgumentNullException(nameof(openStream));
         _decode = decode ?? throw new ArgumentNullException(nameof(decode));
         _createPlaceholder = createPlaceholder ?? throw new ArgumentNullException(nameof(createPlaceholder));
+        _resolveContentKey = resolveContentKey;
+    }
+
+    /// <summary>The production stream opener: <c>TitleContainer</c> for bundled (relative) content;
+    /// direct file IO when the combined path is rooted — <c>TitleContainer.OpenStream</c> throws on
+    /// absolute paths by contract.</summary>
+    private static Stream? OpenContentStream(string contentRoot, string relativePath)
+    {
+        var path = Path.Combine(contentRoot, relativePath);
+        return Path.IsPathRooted(path) ? File.OpenRead(path) : TitleContainer.OpenStream(path);
     }
 
     /// <summary>How many times a PNG was actually decoded (test observability for the lazy /
@@ -92,6 +111,30 @@ public sealed class FileAssetTextureLoader
     {
         if (!FileAssetKey.TryParse(assetKey, out var relativePath, out _))
         {
+            // An MGCB content key: serve it through the injected content resolver when one is
+            // wired (memoized like file loads), else the loud placeholder as before.
+            if (_resolveContentKey != null)
+            {
+                if (_cache.TryGetValue(assetKey, out var cachedContent)) return cachedContent;
+                Texture2D? resolved = null;
+                try
+                {
+                    resolved = _resolveContentKey(assetKey);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug($"[level-editor] Content key '{assetKey}' failed to load: {ex.Message}");
+                }
+                if (resolved == null)
+                {
+                    Logger.Warning($"[level-editor] Content key '{assetKey}' did not resolve — " +
+                                   "returning the magenta placeholder.");
+                    resolved = GetPlaceholder();
+                }
+                _cache[assetKey] = resolved;
+                return resolved;
+            }
+
             Logger.Warning($"[level-editor] '{assetKey}' is not a file: asset key — " +
                            "returning the magenta placeholder.");
             return GetPlaceholder();
@@ -117,8 +160,8 @@ public sealed class FileAssetTextureLoader
         if (texture == null)
         {
             Logger.Warning($"[level-editor] Missing asset file '{relativePath}' — showing the " +
-                           "magenta placeholder. Drop the pack into Content/Island/ " +
-                           "(see MANIFEST.md) and restart the editor.");
+                           "magenta placeholder. Restore the file under the asset drop folder " +
+                           "and press Refresh (or graduate the key to MGCB content).");
             _missing.Add(relativePath!);
             texture = GetPlaceholder();
         }

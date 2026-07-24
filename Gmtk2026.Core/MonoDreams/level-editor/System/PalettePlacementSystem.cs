@@ -125,6 +125,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     private readonly EntitySet _cursorSet;
     private readonly EntitySet _gizmoStateSet;
     private readonly EntitySet _selectedSet;
+    private readonly EntitySet _placedProps; // duplicate-stamp guard's candidates (sprite props)
 
     // Chrome entities (built lazily once; parked/positioned per layout pass).
     private sealed class ItemButton
@@ -187,10 +188,27 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         public Rectangle Bounds;
     }
 
+    // A Paint-tab card (pixel-art wave): a TilePaintValue as a color-swatch card (the fill IS the
+    // value's color) + its name label; Id 0 is the eraser. Click arms the GroundPaint brush.
+    private sealed class PaintCard
+    {
+        public byte Id;
+        public required string Label;
+        public Microsoft.Xna.Framework.Color Swatch;
+        public Entity Button;
+        public Entity LabelEntity;
+        public (int Row, int X) Flowed;
+        public float HoverProgress;
+        /// <summary>The trailing <c>+ New</c> card (WS): clicking it creates a new paintable index
+        /// (a rule set) on the active Indexed layer instead of arming the brush.</summary>
+        public bool IsNewCard;
+    }
+
     private readonly List<ItemButton> _items = new();
     private readonly List<TriggerButton> _triggerItems = new();
     private readonly List<BandButton> _bandButtons = new();
     private readonly List<PrefabCard> _prefabItems = new();
+    private readonly List<PaintCard> _paintCards = new();
     private readonly List<BottomTabButton> _bottomTabs = new();
     private readonly EditorShellStateComponent _shellState;
     private bool _leftDown; // cursor left-button held this frame (drives the "pressed" fill)
@@ -203,6 +221,11 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     private int _scroll;
     private int _laidOutWidth, _laidOutHeight, _laidOutScroll = -1;
     private int _laidOutBottomHeightPt = -1;
+    private Entity _laidOutPaintLayer;          // the active PAINT layer is part of the layout key too
+    private int _laidOutPaintValueCount = -1;   // WS: so a new/removed index re-lays the value cards
+    private EditorBottomTab? _laidOutBottomTab; // the active tab is part of the layout key: a switch
+                                                // from ANY path (mouse, panel:tab op, a prefab flow)
+                                                // must re-lay the shelf, not just the click handler
     private float _laidOutScale;
 
     private int _armedIndex = -1;
@@ -211,6 +234,10 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     private double _lastPrefabClickTime = double.NegativeInfinity; // double-click (= Edit) tracking
     private int _lastPrefabClickIndex = -1;
     private int _hoveredPrefab = -1; // ReflectState highlight for the Prefabs tab
+    private int _hoveredPaint = -1;  // ReflectState highlight for the Paint tab
+    private Func<IReadOnlyList<MonoDreams.Component.Level.TilePaintValue>>? _paintValues;
+    private Entity _paintEmptyHint;  // the Paint tab's "no values configured" message
+    private Action<Entity>? _newIndexRequested; // WS: the "+ New" card's create flow (see NewIndexRequested)
     private int _hoveredTab = -1;    // ReflectState highlight for the bottom tab strip
     private int _bandIndex;
     private float _armedRotation; // the ghost's orientation (radians), set by Q/E; reset on disarm
@@ -227,6 +254,8 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     private bool _stamping;
     private Vector2 _lastStampWorld;    // the raw cursor world of the last stamp (arc-length anchor)
     private Vector2? _lastPlacedSnapped; // the last stamped (snapped) position — snap-collapse dedupe
+    private readonly HashSet<Vector2> _strokeStamped = new(); // every position stamped THIS stroke —
+                                                              // a wiggling drag never doubles a cell
     private Entity _lastStampCreated;   // auto-selected when the stroke ends
 
     public bool IsEnabled { get; set; } = true;
@@ -258,7 +287,8 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         Action<string, Point>? prefabCardMenu = null,
         Action<Point>? prefabShelfMenu = null,
         Action<string, GameState>? editPrefab = null,
-        Func<string, PrefabData?>? prefabResolver = null)
+        Func<string, PrefabData?>? prefabResolver = null,
+        Func<IReadOnlyList<MonoDreams.Component.Level.TilePaintValue>>? paintValues = null)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -266,8 +296,9 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         // Per-asset band marks (FW3). Null = in-memory (a screen with no drop-folder root, or a
         // test) — marks then live only for the session; resolution still works (marked→its band).
         _bandConfig = bandConfig ?? new AssetBandConfig();
-        _bands = bands ?? throw new ArgumentNullException(nameof(bands));
-        if (bands.Count == 0) throw new ArgumentException("The palette needs at least one layer band.", nameof(bands));
+        // Layers wave: placements target the ACTIVE scene layer (their depth is a within-layer
+        // key), so screen-supplied bands are OPTIONAL legacy — an empty list is fine.
+        _bands = bands ?? Array.Empty<PaletteBand>();
         _triggerTypes = triggerTypes ?? Array.Empty<TriggerType>();
         _textures = textures ?? throw new ArgumentNullException(nameof(textures));
         _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
@@ -289,10 +320,19 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         _prefabShelfMenu = prefabShelfMenu;
         _editPrefab = editPrefab;
         _prefabResolver = prefabResolver;
+        // Pixel-art wave — the Paint tab's value source: the live scene grid's values when one
+        // exists (Inspector edits show up), else the screen-supplied defaults; null = no Paint tab
+        // content (the tab renders its "not configured" hint).
+        _paintValues = paintValues;
 
         _cursorSet = world.GetEntities().With<CursorInputComponent>().AsSet();
         _gizmoStateSet = world.GetEntities().With<GizmoStateComponent>().AsSet();
         _selectedSet = world.GetEntities().With<SelectedComponent>().AsSet();
+        _placedProps = world.GetEntities()
+            .With<EntityInfoComponent>()
+            .With<SpriteInfoComponent>()
+            .With<TransformComponent>()
+            .AsSet();
     }
 
     /// <summary>The armed catalog entry, or null while disarmed.</summary>
@@ -301,7 +341,8 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
 
     /// <summary>The globally-selected layer band (the band-selector header). Used for any asset
     /// with no permanent per-asset mark — see <see cref="ResolveBand"/>.</summary>
-    public PaletteBand SelectedBand => _bands[_bandIndex];
+    public PaletteBand SelectedBand =>
+        _bands.Count == 0 ? ActiveLayerBand : _bands[Math.Clamp(_bandIndex, 0, _bands.Count - 1)];
 
     /// <summary>
     /// The band a placement of <paramref name="entry"/> targets, per the FW3 resolution rule: the
@@ -311,6 +352,10 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     /// </summary>
     public PaletteBand ResolveBand(AssetCatalogEntry entry)
     {
+        // Layers wave: the placement's DRAW layer is the ACTIVE scene layer (the entity the stamp
+        // parents to); the band only carries the within-layer key + origin convention now. Legacy
+        // band marks / the global selector apply only on screens still supplying bands.
+        if (_bands.Count == 0) return ActiveLayerBand;
         if (_bandConfig.TryGetBand(entry.Id, out var name))
             for (var i = 0; i < _bands.Count; i++)
                 if (string.Equals(_bands[i].Name, name, StringComparison.OrdinalIgnoreCase))
@@ -368,6 +413,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     /// </summary>
     public void CycleAssetBand(int index)
     {
+        if (_bands.Count == 0) return; // layers wave: band marks retired when no bands are supplied
         if (index < 0 || index >= _catalog.Entries.Count) return;
         var entry = _catalog.Entries[index];
         var current = _bandConfig.TryGetBand(entry.Id, out var name) ? name : null;
@@ -562,11 +608,47 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             _items.Add(CreateItem(entry));
 
         if (_catalog.Entries.Count == 0 && _triggerItems.Count == 0)
-            _emptyHint = CreateLabel("Palette empty - drop packs into Content/Island/ (see MANIFEST.md)");
+            _emptyHint = CreateLabel(EmptyPaletteHint());
 
         _scroll = 0;
         _laidOutScroll = -1; // force PositionChrome to re-run next Update
+
+        // Live re-skin (pixel-art wave — the Blender-material behavior): every already-placed
+        // `file:` sprite re-resolves its texture through the invalidated loader, so editing or
+        // replacing a PNG updates the placed world in place. Whole-texture sprites follow the new
+        // dimensions (unscaled ones keep rendering unscaled); region sprites keep their authored
+        // source rects (the sheet changed, the region grid didn't).
+        ReskinPlacedSprites();
+
         Logger.Info($"[level-editor] Palette refreshed: {_catalog.Entries.Count} item(s).");
+    }
+
+    /// <summary>Re-resolves the textures of every placed <c>file:</c>-keyed sprite (see
+    /// <see cref="Refresh"/>). The loader was just invalidated, so each key decodes fresh.</summary>
+    private void ReskinPlacedSprites()
+    {
+        var reskinned = 0;
+        foreach (var entity in _placedProps.GetEntities())
+        {
+            ref var sprite = ref entity.Get<SpriteInfoComponent>();
+            if (sprite.AssetKey is not { } key || !FileAssetKey.TryParse(key, out _, out _)) continue;
+            var old = sprite.SpriteSheet;
+            var texture = _textures.Load(key);
+            if (texture == null || ReferenceEquals(texture, old)) continue;
+
+            var wasWholeTexture = old != null && sprite.Source == old.Bounds;
+            var wasUnscaled = Math.Abs(sprite.Size.X - sprite.Source.Width) < 0.01f &&
+                              Math.Abs(sprite.Size.Y - sprite.Source.Height) < 0.01f;
+            sprite.SpriteSheet = texture;
+            if (wasWholeTexture)
+            {
+                sprite.Source = new Rectangle(0, 0, texture.Width, texture.Height);
+                if (wasUnscaled) sprite.Size = new Vector2(texture.Width, texture.Height);
+            }
+            reskinned++;
+        }
+        if (reskinned > 0)
+            Logger.Info($"[level-editor] Refresh re-skinned {reskinned} placed file: sprite(s).");
     }
 
     public void Update(GameState state)
@@ -588,7 +670,8 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             if (GetMode() == EditorToolMode.Place && _armedIndex < 0 && _armedTrigger < 0 && _armedPrefab == null)
                 SetMode(EditorToolMode.SelectTransform);
 
-            if (_cancelRequested?.Invoke(state) == true && (_armedIndex >= 0 || _armedTrigger >= 0 || _armedPrefab != null))
+            if (_cancelRequested?.Invoke(state) == true &&
+                (_armedIndex >= 0 || _armedTrigger >= 0 || _armedPrefab != null || PaintArmed))
                 Disarm();
 
             // Ghost rotate (Slice 4): Q/E rotate the armed sprite ghost before stamping (triggers
@@ -618,9 +701,15 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
                 _laidOutHeight != _viewportManager.ScreenHeight ||
                 _laidOutScroll != _scroll ||
                 _laidOutScale != scale ||
-                _laidOutBottomHeightPt != _shellState.BottomHeightPt)
+                _laidOutBottomHeightPt != _shellState.BottomHeightPt ||
+                _laidOutBottomTab != _shellState.ActiveBottomTab ||
+                _laidOutPaintLayer != ActivePaintLayer() ||
+                // WS: a value added/removed on the active layer (the "+ New" flow, an Inspector
+                // edit, an undo) must re-lay the value cards — the count is part of the key.
+                _laidOutPaintValueCount != ActivePaintValueCount())
                 PositionChrome(strip, scale);
             ReflectState(state, hovered, editing);
+            AnimatePreviews(state); // animated entries' cards cycle frames (pixel-art wave)
         }
     }
 
@@ -643,8 +732,35 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         return EditorChromeLayout.TabStrip(shelf, scale);
     }
 
-    /// <summary>The active bottom tab (Assets / Prefabs) — the shelf's body content switches on it.</summary>
+    /// <summary>The "+ New" paint card's click (WS): the overlay wires the New-Rule-Set name dialog
+    /// for the ACTIVE Indexed layer (a new paintable index = a new rule set). Null hides the card.</summary>
+    public Action<Entity>? NewIndexRequested
+    {
+        get => _newIndexRequested;
+        set => _newIndexRequested = value;
+    }
+
+    /// <summary>The active bottom tab (Assets / Prefabs / Paint) — the shelf's body content switches on it.</summary>
     private bool PrefabsTabActive => _shellState.ActiveBottomTab == EditorBottomTab.Prefabs;
+
+    /// <summary>Whether the shelf is in PAINT mode (layers wave): the ACTIVE scene layer is a
+    /// Paint layer — its value cards replace the asset cards, and the paint-view overlay lights up.
+    /// Selecting a Sprites layer flips the shelf back to assets (the LDtk per-layer palette).</summary>
+    public bool PaintTabActive => ActivePaintLayer().IsAlive;
+
+    /// <summary>The active layer when it is a Paint layer (has a tile grid), else a dead Entity.</summary>
+    private Entity ActivePaintLayer()
+    {
+        var active = _shellState.ActiveLayer;
+        return active.IsAlive && active.Has<MonoDreams.Component.Level.TileGridComponent>() ? active : default;
+    }
+
+    /// <summary>The active Paint layer's value count (part of the layout cache key — WS), or -1.</summary>
+    private int ActivePaintValueCount()
+    {
+        var layer = ActivePaintLayer();
+        return layer.IsAlive ? layer.Get<MonoDreams.Component.Level.TileGridComponent>().Values.Count : -1;
+    }
 
     /// <summary>The on-screen rects of the two bottom tabs (Assets | Prefabs), left-to-right in the strip.</summary>
     private Rectangle[] BottomTabRects(Rectangle tabStrip, float scale)
@@ -665,10 +781,11 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             _leftDown = input.LeftButton; // drives the "pressed" fill in ReflectState
             _hoveredTab = -1;
             _hoveredPrefab = -1;
+            _hoveredPaint = -1;
 
             // Right-click disarms from anywhere (viewport or chrome) — the standard escape hatch (assets,
-            // triggers, and prefabs).
-            if (input.RightButtonPressed && (_armedIndex >= 0 || _armedPrefab != null))
+            // triggers, prefabs, and the paint brush).
+            if (input.RightButtonPressed && (_armedIndex >= 0 || _armedPrefab != null || PaintArmed))
                 Disarm();
 
             if (!_built) return (-1, -1);
@@ -734,6 +851,25 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
                     return (-1, -1);
                 }
                 if (input.RightButtonPressed) _prefabShelfMenu?.Invoke(point);
+                return (-1, -1);
+            }
+
+            // Paint tab (pixel-art wave): a value-card click arms the GroundPaint brush; the
+            // trailing "+ New" card creates a new index on the active layer (WS) instead.
+            if (PaintTabActive)
+            {
+                for (var i = 0; i < _paintCards.Count; i++)
+                {
+                    if (!PaletteLayout.TryCardRect(strip, _paintCards[i].Flowed, _scroll, out var pr, scale)) continue;
+                    if (!pr.Contains(point)) continue;
+                    _hoveredPaint = i;
+                    if (input.LeftButtonReleased)
+                    {
+                        if (_paintCards[i].IsNewCard) _newIndexRequested?.Invoke(ActivePaintLayer());
+                        else ArmPaint(_paintCards[i].Id);
+                    }
+                    return (-1, -1);
+                }
                 return (-1, -1);
             }
 
@@ -884,7 +1020,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         // stamps a linked instance at the snapped cursor through placePrefab (an undoable command).
         if (_armedPrefab != null)
         {
-            UpdatePrefabGhostAndPlace();
+            UpdatePrefabGhostAndPlace(state.TotalTime);
             return;
         }
 
@@ -909,12 +1045,17 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         var entry = _catalog.Entries[_armedIndex];
         var band = ResolveBand(entry); // marked band if set, else the global selector (FW3)
         var texture = _textures.Load(entry.AssetKey); // lazy + memoized; magenta when missing
+        // The GHOST of an animation-folder entry cycles its frames (previews are live); the STAMP
+        // below keeps the base (frame-0) texture — the placed entity's SpriteAnimation owns playback.
+        var ghostTexture = EntryFrameKey(entry, state.TotalTime) is { } frameKey
+            ? _textures.Load(frameKey) ?? texture
+            : texture;
 
         foreach (var cursor in _cursorSet.GetEntities())
         {
             ref readonly var input = ref cursor.Get<CursorInputComponent>();
 
-            EnsureGhost(entry, band, texture);
+            EnsureGhost(entry, band, ghostTexture);
             if (input.OutsideViewport)
             {
                 // The pointer is over chrome/margins: WorldPosition is stale there, so hide the
@@ -999,6 +1140,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         _history.BeginTransaction();
         _stamping = true;
         _lastPlacedSnapped = null;
+        _strokeStamped.Clear();
         StampAt(entry, band, firstPosition, texture);
         _lastStampWorld = cursorWorld;
     }
@@ -1006,11 +1148,14 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     /// <summary>Stamps any additional props the cursor's travel since the last stamp has earned
     /// (arc-length spacing via <see cref="StrokeSampler"/>), inside the open stroke transaction. A
     /// non-positive <see cref="GizmoStateComponent.StampSpacing"/> disables multi-stamp (only the
-    /// press stamp lands — the classic single-click).</summary>
+    /// press stamp lands — the classic single-click). With grid snap ON the spacing is the grid
+    /// step itself — a drag paints tile-per-cell (the pixel-art brush; the per-stroke dedupe in
+    /// <see cref="StampAt"/> keeps diagonal or back-tracking drags from doubling a cell).</summary>
     private void ContinueStroke(AssetCatalogEntry entry, PaletteBand band, Vector2 cursorWorld,
         Microsoft.Xna.Framework.Graphics.Texture2D? texture)
     {
-        var spacing = GetGizmoStateEntity().Get<GizmoStateComponent>().StampSpacing;
+        ref readonly var gizmo = ref GetGizmoStateEntity().Get<GizmoStateComponent>();
+        var spacing = gizmo.SnapEnabled && gizmo.GridStep > 0f ? gizmo.GridStep : gizmo.StampSpacing;
         if (spacing <= 0f) return;
         var points = StrokeSampler.Sample(_lastStampWorld, cursorWorld, spacing);
         if (points.Count == 0) return;
@@ -1027,9 +1172,16 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         Microsoft.Xna.Framework.Graphics.Texture2D? texture)
     {
         if (_lastPlacedSnapped.HasValue && _lastPlacedSnapped.Value == position) return;
+        if (!_strokeStamped.Add(position)) return; // this stroke already filled that cell
+        if (IsDuplicateStamp(entry, band, position)) return; // the CELL already holds this exact prop
         // PF-F: in a prefab tab, auto-parent the placed prop under the single prefab root (so assembly
         // never creates a second root — a multi-root prefab is un-savable). A no-op in a scene context.
         var parentTo = PrefabContextRoot.ResolveIfPrefab(_world, _shellState);
+        if (!parentTo.IsAlive)
+        {
+            parentTo = EnsureActiveSpritesLayer();
+            if (!parentTo.IsAlive) return; // locked active layer — refused loud in the ensure
+        }
         var created = default(Entity);
         _history.Push(new CreateEntityCommand(_world, _serializer,
             w =>
@@ -1042,6 +1194,26 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
 
         Logger.Info($"[level-editor] Placed '{entry.Id}' on band '{band.Name}' at " +
                     $"({position.X:0.##}, {position.Y:0.##}).");
+    }
+
+    /// <summary>Whether an identical prop (same asset entry, same band depth, same snapped
+    /// position) already lives in the world — re-clicking a filled cell must not stack an
+    /// invisible duplicate (the tile-painting convention; place variants by nudging position or
+    /// band instead). Loud-skips via the log so the no-op is explainable.</summary>
+    private bool IsDuplicateStamp(AssetCatalogEntry entry, PaletteBand band, Vector2 position)
+    {
+        foreach (var existing in _placedProps.GetEntities())
+        {
+            var info = existing.Get<EntityInfoComponent>();
+            if (info.Type != SpritePropFactory.EntityInfoType || info.Name != entry.Label) continue;
+            if (existing.Get<TransformComponent>().Position != position) continue;
+            ref readonly var sprite = ref existing.Get<SpriteInfoComponent>();
+            if (Math.Abs(sprite.LayerDepth - band.LayerDepth) > 0.0001f) continue;
+            Logger.Info($"[level-editor] Skipped stamping '{entry.Id}' at ({position.X:0.##}, " +
+                        $"{position.Y:0.##}) — that cell already holds it on band '{band.Name}'.");
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Ends the multi-stamp stroke: commit the coalesced transaction (one undo step for
@@ -1057,6 +1229,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         if (_lastStampCreated.IsAlive) _lastStampCreated.Set(new SelectedComponent());
         _lastStampCreated = default;
         _lastPlacedSnapped = null;
+        _strokeStamped.Clear();
     }
 
     /// <summary>Places a trigger zone on a viewport left-click at the snapped cursor position: one
@@ -1078,7 +1251,8 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     private void PlaceTrigger(TriggerType type, Vector2 position)
     {
         var name = TriggerFactory.NextName(_world, type.Prefix);
-        // PF-F: auto-parent under the prefab root in a prefab context (single-root assembly); no-op in a scene.
+        // PF-F: auto-parent under the prefab root in a prefab context (single-root assembly); no-op in a
+        // scene. Triggers/markers are deliberately LAYER-LESS (they carry gameplay, not draw order).
         var parentTo = PrefabContextRoot.ResolveIfPrefab(_world, _shellState);
         var created = default(Entity);
         _history.Push(new CreateEntityCommand(_world, _serializer,
@@ -1160,12 +1334,17 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     /// (positioned exactly where the placed instance's sprite will land — root at the snapped cursor +
     /// the sprite's prefab-space offset) follows the cursor; a spriteless prefab (or missing art) shows a
     /// crosshair instead. A left-button press stamps a linked instance at the snapped cursor.</summary>
-    private void UpdatePrefabGhostAndPlace()
+    private void UpdatePrefabGhostAndPlace(double totalTime)
     {
         var preview = ArmedPrefabPreview();
         // A prefab WITH a sprite shows the sprite ghost (even if its art is missing → the magenta
         // placeholder, exactly like the asset ghost); a SPRITELESS prefab shows the crosshair.
-        var texture = preview is { } p ? _textures.Load(p.AssetKey) : null;
+        // An ANIMATED dominant sprite cycles its frames (pixel-art wave: previews are live).
+        var texture = preview is { } p
+            ? _textures.Load(p.SequenceFrames is { Count: > 1 } frames
+                ? frames[PreviewFrame(totalTime, frames.Count)]
+                : p.AssetKey)
+            : null;
 
         foreach (var cursor in _cursorSet.GetEntities())
         {
@@ -1302,7 +1481,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         }
 
         if (_catalog.Entries.Count == 0 && _triggerItems.Count == 0)
-            _emptyHint = CreateLabel("Palette empty - drop packs into Content/Island/ (see MANIFEST.md)");
+            _emptyHint = CreateLabel(EmptyPaletteHint());
 
         _scrollTrack = CreateScrollMesh();
         _scrollThumb = CreateScrollMesh();
@@ -1312,6 +1491,88 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         BuildPrefabCards();
 
         _built = true;
+    }
+
+    /// <summary>Seconds per frame for shelf/ghost preview animation (the same default the placed
+    /// <c>SpriteAnimationComponent</c> uses).</summary>
+    private const float PreviewFrameSeconds = 0.12f;
+
+    /// <summary>The looping preview frame index at <paramref name="totalTime"/>.</summary>
+    private static int PreviewFrame(double totalTime, int count) =>
+        count <= 1 ? 0 : (int)(totalTime / PreviewFrameSeconds) % count;
+
+    /// <summary>The <c>file:</c> key of an animation-folder entry's CURRENT preview frame, or null
+    /// for a static entry.</summary>
+    private static string? EntryFrameKey(AssetCatalogEntry entry, double totalTime) =>
+        entry.SequenceFrames is { Count: > 1 } frames
+            ? FileAssetKey.Compose(frames[PreviewFrame(totalTime, frames.Count)], regionName: null)
+            : null;
+
+    /// <summary>
+    /// Animates the shelf previews (pixel-art wave): every VISIBLE card whose entry is an
+    /// animation folder — and every prefab card whose dominant sprite is animated — cycles its
+    /// thumbnail frames on the shared clock. Frame textures come from the same memoized loader the
+    /// static thumbnails use (all frames cached after one cycle); parked/scrolled-out cards and
+    /// static entries cost nothing.
+    /// </summary>
+    private void AnimatePreviews(GameState state)
+    {
+        if (_viewportManager == null) return;
+        var scale = _viewportManager.DevicePixelRatio;
+        var strip = PaletteStrip(scale);
+
+        if (PrefabsTabActive)
+        {
+            foreach (var card in _prefabItems)
+            {
+                if (card.Preview is not { SequenceFrames: { Count: > 1 } frames }) continue;
+                if (!PaletteLayout.TryCardRect(strip, card.Flowed, _scroll, out var rect, scale)) continue;
+                var texture = _textures.Load(frames[PreviewFrame(state.TotalTime, frames.Count)]);
+                if (texture == null || ReferenceEquals(texture, _textures.Placeholder)) continue;
+
+                var box = PaletteLayout.CardIconRect(rect, scale);
+                var dest = PaletteLayout.ThumbnailFit(box, texture.Width, texture.Height);
+                var draw = card.Thumbnail.Get<DrawComponent>();
+                draw.Texture = texture;
+                draw.SourceRectangle = new Rectangle(0, 0, texture.Width, texture.Height);
+                draw.Position = new Vector2(dest.X, dest.Y);
+                draw.Size = new Vector2(dest.Width, dest.Height);
+            }
+            return;
+        }
+        if (PaintTabActive) return;
+
+        foreach (var item in _items)
+        {
+            if (EntryFrameKey(item.Entry, state.TotalTime) is not { } frameKey) continue;
+            if (!PaletteLayout.TryCardRect(strip, item.Flowed, _scroll, out var rect, scale)) continue;
+            var texture = _textures.Load(frameKey);
+            if (texture == null || ReferenceEquals(texture, _textures.Placeholder)) continue;
+
+            var box = PaletteLayout.CardIconRect(rect, scale);
+            var dest = PaletteLayout.ThumbnailFit(box, texture.Width, texture.Height);
+            var draw = item.Thumbnail.Get<DrawComponent>();
+            draw.Texture = texture;
+            draw.SourceRectangle = new Rectangle(0, 0, texture.Width, texture.Height);
+            draw.Position = new Vector2(dest.X, dest.Y);
+            draw.Size = new Vector2(dest.Width, dest.Height);
+        }
+    }
+
+    /// <summary>The empty-Assets-tab hint, naming the ACTUAL scan folder when the catalog knows it
+    /// (a rescannable catalog) so the designer learns where to drop art without reading docs.</summary>
+    private string EmptyPaletteHint() => _catalog.RootAbsolutePath is { } root
+        ? $"Palette empty - drop PNGs into {TailPath(root)} (toolbar Refresh rescans)"
+        : "Palette empty - no asset folder is configured for this screen";
+
+    /// <summary>The last two segments of <paramref name="path"/> — enough to identify the drop
+    /// folder without flooding the strip with an absolute path.</summary>
+    private static string TailPath(string path)
+    {
+        var trimmed = path.TrimEnd('/', '\\');
+        var parent = global::System.IO.Path.GetFileName(global::System.IO.Path.GetDirectoryName(trimmed) ?? string.Empty);
+        var name = global::System.IO.Path.GetFileName(trimmed);
+        return string.IsNullOrEmpty(parent) ? name : parent + "/" + name;
     }
 
     /// <summary>The double-click window (seconds) for a prefab card = Edit.</summary>
@@ -1330,6 +1591,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             Tab = EditorBottomTab.Prefabs, Label = "Prefabs", Fill = CreateButton(prefabsLabel), LabelEntity = prefabsLabel,
         });
         _prefabEmptyHint = CreateLabel("No prefabs - Create Empty Prefab (right-click) or from a selection");
+        _paintEmptyHint = CreateLabel("No paint values - supply TilePaintValues to the editor overlay");
     }
 
     private void BuildPrefabCards()
@@ -1338,6 +1600,117 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         foreach (var id in _prefabLister())
             _prefabItems.Add(CreatePrefabCard(id));
     }
+
+    /// <summary>Rebuilds the Paint tab's cards from the value source: the ERASER first, then one
+    /// color-swatch card per <c>TilePaintValue</c>. Called at layout while the Paint tab is active
+    /// (the list is tiny), so Inspector edits to the grid's values show up on the next relayout.</summary>
+    private void RebuildPaintCards()
+    {
+        foreach (var card in _paintCards) DisposePaintCard(card);
+        _paintCards.Clear();
+        if (_paintValues == null && !ActivePaintLayer().IsAlive) return;
+
+        var eraserLabel = CreateLabel("Eraser");
+        _paintCards.Add(new PaintCard
+        {
+            Id = 0, Label = "Eraser", Swatch = EditorTheme.Bg3,
+            Button = CreateButton(eraserLabel), LabelEntity = eraserLabel,
+        });
+        // The ACTIVE Paint layer's own values (Inspector-editable per layer), else the provider.
+        var activeLayer = ActivePaintLayer();
+        var values = activeLayer.IsAlive
+            ? (IReadOnlyList<MonoDreams.Component.Level.TilePaintValue>)activeLayer
+                .Get<MonoDreams.Component.Level.TileGridComponent>().Values
+            : _paintValues?.Invoke() ?? Array.Empty<MonoDreams.Component.Level.TilePaintValue>();
+        foreach (var value in values)
+        {
+            if (value.Id == 0) continue;
+            var label = CreateLabel(value.Name);
+            _paintCards.Add(new PaintCard
+            {
+                Id = value.Id, Label = value.Name, Swatch = value.Color,
+                Button = CreateButton(label), LabelEntity = label,
+            });
+        }
+
+        // WS: the trailing "+ New" card — a real ACTIVE layer's palette is editable in place
+        // (create an index here, then bind its tileset/rules in the Autotile Rules workspace).
+        if (activeLayer.IsAlive && _newIndexRequested != null)
+        {
+            var newLabel = CreateLabel("+ New");
+            _paintCards.Add(new PaintCard
+            {
+                Id = 0, IsNewCard = true, Label = "+ New", Swatch = EditorTheme.Bg2,
+                Button = CreateButton(newLabel), LabelEntity = newLabel,
+            });
+        }
+    }
+
+    private static void DisposePaintCard(PaintCard card)
+    {
+        if (card.Button.IsAlive) card.Button.Dispose();
+        if (card.LabelEntity.IsAlive) card.LabelEntity.Dispose();
+    }
+
+    /// <summary>Arms the paint brush with <paramref name="valueId"/> (0 = the eraser): the shared
+    /// mode flips to <see cref="EditorToolMode.GroundPaint"/> — <c>TileGridPaintSystem</c> owns the
+    /// viewport strokes, the paint-view overlay lights up, selection/gizmo go dormant. Mutually
+    /// exclusive with an armed asset / trigger / prefab.</summary>
+    public void ArmPaint(byte valueId)
+    {
+        _armedIndex = -1;
+        _armedTrigger = -1;
+        _armedPrefab = null;
+        DespawnGhost();
+        DespawnCrosshair();
+        ref var gizmo = ref GetGizmoStateEntity().Get<GizmoStateComponent>();
+        gizmo.Mode = EditorToolMode.GroundPaint;
+        gizmo.PaintValue = valueId;
+        Logger.Info($"[level-editor] Palette: armed paint value {valueId} (0 = eraser).");
+    }
+
+    /// <summary>Arms a paint value by NAME (the headless <c>paint:&lt;name&gt;</c> op; also
+    /// <c>erase</c> for the eraser and <c>none</c> to disarm). Loud false on an unknown name.</summary>
+    public bool ArmPaintByName(string name)
+    {
+        if (string.Equals(name, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            Disarm();
+            return true;
+        }
+        if (string.Equals(name, "erase", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "eraser", StringComparison.OrdinalIgnoreCase))
+        {
+            ArmPaint(0);
+            return true;
+        }
+        // The ACTIVE layer's own palette first (WS — each Indexed layer owns its values), then the
+        // provider (the live single-grid fallback / screen defaults).
+        var activeLayer = ActivePaintLayer();
+        if (activeLayer.IsAlive)
+        {
+            foreach (var value in activeLayer.Get<MonoDreams.Component.Level.TileGridComponent>().Values)
+            {
+                if (!string.Equals(value.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                ArmPaint(value.Id);
+                return true;
+            }
+        }
+        if (_paintValues != null)
+        {
+            foreach (var value in _paintValues())
+            {
+                if (!string.Equals(value.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                ArmPaint(value.Id);
+                return true;
+            }
+        }
+        Logger.Warning($"[level-editor] Palette: no paint value '{name}'.");
+        return false;
+    }
+
+    /// <summary>Whether the paint brush is armed (the shared mode is GroundPaint).</summary>
+    public bool PaintArmed => GetMode() == EditorToolMode.GroundPaint;
 
     /// <summary>One prefab shelf card: the card body button, its id label, the prefab GLYPH mesh
     /// (<see cref="EditorIcons.EditorIcon.Prefab"/>) and an art thumbnail. The dominant sprite is resolved
@@ -1421,10 +1794,57 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
     /// glance amid the sprite items.</summary>
     public static string TriggerLabel(TriggerType type) => $"[T] {type.Label}";
 
-    /// <summary>An item's strip label: <c>folder/name</c> so the folder grouping reads at a
-    /// glance (entries are already sorted folder-first).</summary>
+    /// <summary>An item's CARD label — the shortest string that still distinguishes the card,
+    /// because the card width truncates from the right: a sliced/auto-grid region shows its region
+    /// name alone (<c>r00c01</c> — the sheet identity is the thumbnail + folder order; the old
+    /// <c>folder/stem#region</c> truncated into N identical labels), everything else its stem.
+    /// The full id stays on <see cref="AssetCatalogEntry.Label"/> (entity naming, dedupe, ops).</summary>
     public static string ItemLabel(AssetCatalogEntry entry) =>
-        string.IsNullOrEmpty(entry.Folder) ? entry.Label : $"{entry.Folder}/{entry.Label}";
+        entry.RegionName ?? entry.Label;
+
+    /// <summary>The synthetic band every placement uses under the layers model: depth 0.5 is the
+    /// WITHIN-LAYER key's midpoint (the layer's slice position comes from the scene-layer remap);
+    /// never Y-sorted (pixel-art top-left origins).</summary>
+    private static readonly PaletteBand ActiveLayerBand = new("Layer", 0.5f, YSorted: false);
+
+    /// <summary>
+    /// The scene layer a new placement parents to (layers wave): the ACTIVE layer when it is a
+    /// usable Sprites target (alive, not locked — a locked layer refuses placement loud, the
+    /// Aseprite rule); when the scene has NO layers yet, creates "Layer 1" (SceneObject-tagged,
+    /// front-most, activated) so the first placement just works. Dead Entity = refuse the stamp.
+    /// </summary>
+    private Entity EnsureActiveSpritesLayer()
+    {
+        var active = _shellState.ActiveLayer;
+        if (active.IsAlive && active.Has<MonoDreams.Component.Level.SceneLayerComponent>())
+        {
+            if (active.Get<MonoDreams.Component.Level.SceneLayerComponent>().Locked)
+            {
+                Logger.Warning("[level-editor] Placement refused: the active layer is LOCKED.");
+                return default;
+            }
+            return active;
+        }
+
+        // No layers yet: bootstrap the first one so placement never dead-ends.
+        using (var layers = _world.GetEntities().With<MonoDreams.Component.Level.SceneLayerComponent>().AsSet())
+        {
+            foreach (var layer in layers.GetEntities())
+            {
+                _shellState.ActiveLayer = layer;
+                return layer;
+            }
+        }
+
+        var created = _world.CreateEntity();
+        created.Set(new EntityInfoComponent("Layer", "Layer 1"));
+        created.Set(new TransformComponent(Vector2.Zero));
+        created.Set(new MonoDreams.Component.Level.SceneLayerComponent { Order = 0 });
+        created.Set(new SceneObjectComponent()); // a save-root: the layer IS scene content
+        _shellState.ActiveLayer = created;
+        Logger.Info("[level-editor] Created the scene's first layer ('Layer 1') for placement.");
+        return created;
+    }
 
     private Entity CreateLabel(string label)
     {
@@ -1542,6 +1962,11 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             foreach (var card in _prefabItems) rows = Math.Max(rows, card.Flowed.Row + 1);
             return rows;
         }
+        if (PaintTabActive)
+        {
+            foreach (var card in _paintCards) rows = Math.Max(rows, card.Flowed.Row + 1);
+            return rows;
+        }
         foreach (var item in _items) rows = Math.Max(rows, item.Flowed.Row + 1);
         foreach (var trigger in _triggerItems) rows = Math.Max(rows, trigger.Flowed.Row + 1);
         return rows;
@@ -1558,11 +1983,13 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
 
         if (PrefabsTabActive)
         {
-            // Park every Assets-tab widget; lay out the prefab cards.
+            // Park every Assets-tab + Paint-tab widget; lay out the prefab cards.
             foreach (var b in _bandButtons) ParkButton(b.Button, b.Label);
             foreach (var item in _items) ParkItem(item);
             foreach (var trigger in _triggerItems) ParkButton(trigger.Button, trigger.Label);
             if (_emptyHint.IsAlive) Park(_emptyHint);
+            foreach (var card in _paintCards) ParkButton(card.Button, card.LabelEntity);
+            if (_paintEmptyHint.IsAlive) Park(_paintEmptyHint);
 
             var pflow = PaletteLayout.CardFlow(_prefabItems.Count, content.Width, scale);
             for (var i = 0; i < _prefabItems.Count; i++)
@@ -1580,18 +2007,45 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
                 else Park(_prefabEmptyHint);
             }
         }
-        else
+        else if (PaintTabActive)
         {
-            // Park the prefab cards + hint; lay out the Assets-tab chrome (bands + item/trigger cards).
+            // Park the Assets-tab + Prefabs-tab widgets; (re)build + lay out the paint value cards
+            // (rebuilt here so Inspector edits to the grid's values show on the next relayout).
+            foreach (var b in _bandButtons) ParkButton(b.Button, b.Label);
+            foreach (var item in _items) ParkItem(item);
+            foreach (var trigger in _triggerItems) ParkButton(trigger.Button, trigger.Label);
+            if (_emptyHint.IsAlive) Park(_emptyHint);
             foreach (var card in _prefabItems) ParkPrefabCard(card);
             if (_prefabEmptyHint.IsAlive) Park(_prefabEmptyHint);
 
-            var bandWidths = new int[_bandButtons.Count];
-            for (var i = 0; i < _bandButtons.Count; i++)
-                bandWidths[i] = PaletteLayout.ButtonWidth(_measureLabel(_bands[i].Name) * scale, scale);
-            var bandRects = PaletteLayout.BandRow(strip, bandWidths, scale);
-            for (var i = 0; i < _bandButtons.Count; i++)
-                PlaceButton(_bandButtons[i].Button, _bandButtons[i].Label, bandRects[i], labelHeight, scale);
+            RebuildPaintCards();
+            var pflow = PaletteLayout.CardFlow(_paintCards.Count, content.Width, scale);
+            for (var i = 0; i < _paintCards.Count; i++)
+            {
+                _paintCards[i].Flowed = pflow[i];
+                if (PaletteLayout.TryCardRect(strip, pflow[i], _scroll, out var rect, scale))
+                    PlacePaintCard(_paintCards[i], rect, labelHeight, scale);
+                else
+                    ParkButton(_paintCards[i].Button, _paintCards[i].LabelEntity);
+            }
+
+            if (_paintEmptyHint.IsAlive)
+            {
+                if (_paintCards.Count == 0) PlaceLabel(_paintEmptyHint, new Vector2(content.X, hintY), scale);
+                else Park(_paintEmptyHint);
+            }
+        }
+        else
+        {
+            // Park the prefab + paint cards + hints; lay out the Assets-tab chrome (bands + item/trigger cards).
+            foreach (var card in _prefabItems) ParkPrefabCard(card);
+            if (_prefabEmptyHint.IsAlive) Park(_prefabEmptyHint);
+            foreach (var card in _paintCards) ParkButton(card.Button, card.LabelEntity);
+            if (_paintEmptyHint.IsAlive) Park(_paintEmptyHint);
+
+            // Layers wave: the band selector row is RETIRED — the ACTIVE scene layer (Entities
+            // panel) is the placement target. The pooled band buttons stay parked.
+            foreach (var b in _bandButtons) ParkButton(b.Button, b.Label);
 
             // Card grid, scrolled by whole rows. Sprite items and trigger cards flow TOGETHER in one
             // fixed-width grid (triggers appended after the sprite items — the "Triggers section").
@@ -1626,6 +2080,9 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         _laidOutScroll = _scroll;
         _laidOutScale = scale;
         _laidOutBottomHeightPt = _shellState.BottomHeightPt;
+        _laidOutBottomTab = _shellState.ActiveBottomTab;
+        _laidOutPaintLayer = ActivePaintLayer();
+        _laidOutPaintValueCount = ActivePaintValueCount();
     }
 
     /// <summary>Positions the Assets | Prefabs tab strip (PF-D) in the shelf's tab band; records each
@@ -1639,6 +2096,16 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             _bottomTabs[i].Bounds = rects[i];
             PlaceButton(_bottomTabs[i].Fill, _bottomTabs[i].LabelEntity, rects[i], labelHeight, scale);
         }
+    }
+
+    /// <summary>Positions one Paint-tab card: the color-swatch body (the button fill IS the value's
+    /// color — see ReflectState) + the value-name label in the bottom row.</summary>
+    private void PlacePaintCard(PaintCard card, Rectangle rect, float labelHeight, float scale)
+    {
+        Place(card.Button, new Vector2(rect.X, rect.Y));
+        ref var visual = ref card.Button.Get<SimpleButtonComponent>();
+        visual.Size = new Vector2(rect.Width, rect.Height);
+        PlaceCardLabel(card.LabelEntity, card.Label, PaletteLayout.CardLabelRect(rect, scale), labelHeight, scale);
     }
 
     /// <summary>Positions one prefab card: the body button, its id label, and the prefab GLYPH mesh
@@ -1926,6 +2393,25 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
                 disabled: !editing, selected: armed, pressed: over && _leftDown, card.HoverProgress);
             visual.Color = armed ? EditorTheme.Accent : EditorTheme.BorderStrong;
         }
+
+        // Paint cards: the fill IS the value's color swatch (opaque — precomputed-opaque rule);
+        // the ARMED card reads Accent border, hover brightens the border. The "+ New" card is a
+        // plain hover-faded control (it creates, never arms).
+        var paintArmedValue = GetGizmoStateEntity().Get<GizmoStateComponent>().PaintValue;
+        var paintArmed = PaintArmed;
+        for (var i = 0; i < _paintCards.Count; i++)
+        {
+            var card = _paintCards[i];
+            var armed = !card.IsNewCard && paintArmed && card.Id == paintArmedValue;
+            var over = editing && _hoveredPaint == i;
+            card.HoverProgress = EditorTheme.AdvanceHover(card.HoverProgress, over, dt);
+            ref var visual = ref card.Button.Get<SimpleButtonComponent>();
+            visual.FillColor = !editing
+                ? EditorTheme.BgDisabled
+                : card.IsNewCard ? Color.Lerp(EditorTheme.Bg2, EditorTheme.Bg3, card.HoverProgress)
+                : card.Id == 0 ? EditorTheme.Bg3 : new Color(card.Swatch.R, card.Swatch.G, card.Swatch.B, (byte)255);
+            visual.Color = armed ? EditorTheme.Accent : over ? EditorTheme.Border : EditorTheme.BorderStrong;
+        }
     }
 
     // ---- Shared gizmo-state access (mirrors GizmoSystem's fallback) ----
@@ -1965,6 +2451,7 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
             if (trigger.Label.IsAlive) trigger.Label.Dispose();
         }
         foreach (var card in _prefabItems) DisposePrefabCard(card);
+        foreach (var card in _paintCards) DisposePaintCard(card);
         foreach (var tab in _bottomTabs)
         {
             if (tab.Fill.IsAlive) tab.Fill.Dispose();
@@ -1972,15 +2459,18 @@ public sealed class PalettePlacementSystem : ISystem<GameState>
         }
         if (_emptyHint.IsAlive) _emptyHint.Dispose();
         if (_prefabEmptyHint.IsAlive) _prefabEmptyHint.Dispose();
+        if (_paintEmptyHint.IsAlive) _paintEmptyHint.Dispose();
         if (_scrollTrack.IsAlive) _scrollTrack.Dispose();
         if (_scrollThumb.IsAlive) _scrollThumb.Dispose();
         _bandButtons.Clear();
         _items.Clear();
         _triggerItems.Clear();
         _prefabItems.Clear();
+        _paintCards.Clear();
         _bottomTabs.Clear();
         _cursorSet.Dispose();
         _gizmoStateSet.Dispose();
         _selectedSet.Dispose();
+        _placedProps.Dispose();
     }
 }
