@@ -16,3 +16,6 @@ obj/
 
 # Generated web content (KNI builder output; source lives in Gmtk2026.Core/Content/)
 Gmtk2026.Web/wwwroot/Content/
+
+# itch.io upload staging (tools/publish-itch.sh)
+artifacts/

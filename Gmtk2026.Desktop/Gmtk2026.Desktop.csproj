@@ -24,9 +24,19 @@
     <!-- Content-pipeline extensions used by the shared Content.mgcb. MonoGame.Extended.Content.Pipeline
          supplies the BitmapFontImporter/Processor; MonoGame.Framework.Content.Pipeline is MGCB's
          desktop build-time framework. The content SOURCES live in Gmtk2026.Core/Content; this head
-         owns the desktop build (the web head builds the identical .mgcb for /platform:BlazorGL). -->
-    <PackageReference Include="MonoGame.Extended.Content.Pipeline" Version="4.1.0" />
-    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.4" />
+         owns the desktop build (the web head builds the identical .mgcb for /platform:BlazorGL).
+
+         ExcludeAssets="all" because these are BUILD-time only: MGCB runs out-of-process (dotnet-mgcb,
+         brought by MonoGame.Content.Builder.Task, carrying its own pipeline), and the /reference: below
+         resolves the importer DLL from the NuGet CACHE, which restore fills whether or not assets flow
+         into this project. Left flowing, they dragged the whole authoring toolchain into every packaged
+         build — libassimp (10MB), libfreeimage (12MB), FFmpeg/FFprobe/Basisu/Crunch, SharpDX's D3D
+         shader compiler — ~25MB of model importers and texture compressors in a shipped MAC game that
+         only ever reads .xnb, and a DirectX shader compiler on a platform with no DirectX. Measured on
+         the osx-arm64 publish: 116MB -> 91MB. The web head already references its pipeline packages
+         this way. -->
+    <PackageReference Include="MonoGame.Extended.Content.Pipeline" Version="4.1.0" ExcludeAssets="all" />
+    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.4" ExcludeAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

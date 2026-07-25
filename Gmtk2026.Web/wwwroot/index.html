@@ -5,7 +5,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Gmtk2026 (BlazorGL)</title>
-    <base href="/" />
+    <!--
+        RELATIVE base, not "/". Every asset Blazor fetches (_framework/blazor.boot.json, the Webcil
+        assemblies, _content/ interop shims) is resolved against this. itch.io serves an HTML5 upload
+        from a per-build SUBPATH (html-classic.itch.zone/html/<build-id>/), so an absolute "/" makes the
+        loader ask the CDN root for /_framework/... and the game dies on 404s before it draws a frame.
+        "./" is correct at the root too (the dev server), so there is one base href for every host and
+        no publish-time rewrite. The game is a single page with no client-side routing, which is what
+        makes a relative base safe here.
+    -->
+    <base href="./" />
     <link href="css/app.css" rel="stylesheet" />
 </head>
 

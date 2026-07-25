@@ -220,6 +220,29 @@ Log level is Debug on desktop / Info on web (a console.log per line is expensive
 `MONODREAMS_LOG_LEVEL=debug` overrides. Build desktop once before web (the web content build borrows `dotnet-mgcb`
 native libs from the cache). Details: `docs/engine/web-targeting.md` and the two head csprojs.
 
+**Shipping to itch.io is `tools/publish-itch.sh`** (`docs/publishing-itch.md`) — three channels to
+`roooliv/witch-v-necromancer`: `html5` (19MB), `osx-arm64` (91MB), `osx-x64` (85MB). Each is ASSERTED
+before it can ship, because every one of these failures leaves the BUILD SUCCEEDING and the upload dead:
+`<base href="./">` in `Gmtk2026.Web/wwwroot/index.html` must stay relative (itch serves from
+`html-classic.itch.zone/html/<build-id>/`, never a domain root, so an absolute base points the Blazor
+loader at the CDN root and every `_framework/` fetch 404s); `index.html` at the upload root; `Content/`
+actually populated (the content build is a separate MSBuild path and can no-op while the build reports
+success); the hand-versioned `nkast.Wasm.*` interop shims resolving; and for mac, the arch matching the
+RID plus an ad-hoc signature (Apple Silicon will not execute an unsigned arm64 binary). `--push` is
+opt-in — the local steps are reversible, the push is not. Blazor's pre-compressed `*.br`/`*.gz` are
+PRUNED (itch does not negotiate `Content-Encoding`, so they were a third of the upload that nobody
+downloads — 28MB -> 19MB). Verify the web build BEFORE going public with `tools/serve-web-build.py`,
+which serves it at itch's `/html/<id>/` SUBPATH and prints every 404 — the obvious `python3 -m
+http.server` test serves from a root, the one layout itch never uses, so it passes while the real upload
+is broken. **Two traps, both already sprung**: the desktop head's content-pipeline `PackageReference`s
+had assets flowing, so every packaged build carried libassimp/libfreeimage/FFmpeg/Basisu/Crunch and
+SharpDX's D3D compiler — ~25MB of authoring toolchain in a MAC game that only reads `.xnb` (now
+`ExcludeAssets="all"`; MGCB runs out-of-process and reads the importer from the NuGet cache, so the
+content build is unaffected — verified against a cleared `Content/bin`). And `codesign` must sign the
+executable in the PLAIN publish dir before bundling: given a path inside `.app/Contents/MacOS` it adopts
+the whole bundle and dies on what has to sit beside the executable — the `.anim` art folders read as
+malformed nested bundles, the managed DLLs as unsigned code objects.
+
 ## Installed modules
 
 `foundation, rendering, rendering-text, camera, cursor, ui, physics, collision, debug, audio,
