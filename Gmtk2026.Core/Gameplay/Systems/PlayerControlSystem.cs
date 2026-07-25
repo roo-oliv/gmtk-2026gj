@@ -49,7 +49,7 @@ public sealed class PlayerControlSystem : ISystem<GameState>
         {
             var s = player.Get<PlayerStateComponent>();
             var vel = player.Get<VelocityComponent>();
-            var maxRun = _t.MaxRun * player.Get<PlayerLoadoutComponent>().SpeedFactor;
+            var maxRun = _t.MaxRun;
 
             s.WallJumpLockTimer = Math.Max(0, s.WallJumpLockTimer - dt);
             s.HurtLockTimer = Math.Max(0, s.HurtLockTimer - dt);
@@ -58,8 +58,11 @@ public sealed class PlayerControlSystem : ISystem<GameState>
 
             if (_inputs.Jump.JustPressed()) s.JumpPressedTime = now;
 
+            // Facing locks while a swing window is open (Hollow Knight): you can move backward
+            // mid-swing, but the body keeps facing the cast — the wall jump still overrides.
             var dir = _inputs.HorizontalAxis(state);
-            if (dir != 0 && s.WallJumpLockTimer <= 0 && s.HurtLockTimer <= 0) s.Facing = dir;
+            if (dir != 0 && s.WallJumpLockTimer <= 0 && s.HurtLockTimer <= 0 && s.SwingTimer <= 0)
+                s.Facing = dir;
 
             // --- Horizontal run (knockback, wall-jump, and sword-recoil locks own vx while active) ---
             if (s.WallJumpLockTimer <= 0 && s.HurtLockTimer <= 0 && s.AttackRecoilTimer <= 0)

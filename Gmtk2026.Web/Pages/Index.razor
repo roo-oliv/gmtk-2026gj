@@ -5,6 +5,14 @@
 
 <PageTitle>MonoDreams (BlazorGL)</PageTitle>
 
+@*
+    The canvas RENDERS at the game's virtual resolution (initRenderJS sets width/height to it) and is
+    SCALED to the window by CSS with image-rendering:pixelated — so the framebuffer is 1:1 with the
+    game's pixels (no resample, no fractional scaling artefacts) and the browser's upscale is
+    nearest-neighbour, which is what keeps 8px pixel art sharp. Sizing the backbuffer to the window
+    instead — the BlazorGL template's default — costs a fractional resample AND, on a 2x display,
+    hands the browser a half-resolution image to smooth-upscale: blurry and slower at once.
+*@
 <div id="canvasHolder" style="
     background: #000;
     margin: 0%;
@@ -15,6 +23,9 @@
     left: 0px;
     width: 100vw;
     height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 ">
-    <canvas id="theCanvas" style="touch-action:none;"></canvas>
+    <canvas id="theCanvas" style="touch-action:none; image-rendering: pixelated; display: block;"></canvas>
 </div>

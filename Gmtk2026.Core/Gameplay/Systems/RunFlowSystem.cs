@@ -178,7 +178,9 @@ public sealed class RunFlowSystem : ISystem<GameState>
             loadout.Recompute();
 
             var clock = player.Get<WorldClockComponent>();
-            clock.Remaining = _t.WorldSeconds + bonusSeconds;
+            clock.Remaining = _t.CycleSeconds + bonusSeconds;
+            clock.Cycle = 0;
+            clock.Multiplier = 1f;
             clock.Frozen = false;
         }
 
@@ -190,7 +192,7 @@ public sealed class RunFlowSystem : ISystem<GameState>
         }
 
         _status.Show(statusLabel);
-        Logger.Info($"Run reset — player at {spawn}, clock {_t.WorldSeconds + bonusSeconds:0}s.");
+        Logger.Info($"Run reset — player at {spawn}, clock {_t.CycleSeconds + bonusSeconds:0}s.");
     }
 
     private Vector2 FindSpawn()

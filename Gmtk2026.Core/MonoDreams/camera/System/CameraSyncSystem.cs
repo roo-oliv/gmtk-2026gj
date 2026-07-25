@@ -1,4 +1,5 @@
 using System;
+using Microsoft.Xna.Framework;
 using DefaultEcs;
 using DefaultEcs.System;
 using MonoDreams.Component;
@@ -31,12 +32,23 @@ public sealed class CameraSyncSystem : ISystem<GameState>
 {
     private readonly MonoDreams.Component.Camera _camera;
     private readonly EntitySet _cameraEntities;
+    private readonly bool _pixelSnap;
 
     public bool IsEnabled { get; set; } = true;
 
-    public CameraSyncSystem(World world, MonoDreams.Component.Camera camera)
+    /// <param name="pixelSnap">
+    /// Round the camera's position to whole world pixels. For a PIXEL-ART game this is not optional and
+    /// it is not enough on its own: the view transform is <c>(world - camera) * zoom + centre</c>, so a
+    /// fractional camera puts every sprite on a fractional screen pixel and an art pixel that should
+    /// cover a 2x2 block of screen pixels covers 1 here and 3 there. Snapping the camera AND the sprite
+    /// positions (<c>SpritePrepSystem</c>'s <c>pixelPerfectRendering</c>) is what makes every art pixel
+    /// exactly the same size on screen. The cost is that following the player advances in whole pixels;
+    /// at a 2x zoom that is invisible next to the alternative.
+    /// </param>
+    public CameraSyncSystem(World world, MonoDreams.Component.Camera camera, bool pixelSnap = false)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
+        _pixelSnap = pixelSnap;
         _cameraEntities = world.GetEntities()
             .With<CameraComponent>()
             .With<TransformComponent>()
@@ -50,7 +62,10 @@ public sealed class CameraSyncSystem : ISystem<GameState>
         foreach (var entity in _cameraEntities.GetEntities())
         {
             var transform = entity.Get<TransformComponent>();
-            _camera.Position = transform.WorldPosition;
+            var position = transform.WorldPosition;
+            _camera.Position = _pixelSnap
+                ? new Vector2(MathF.Round(position.X), MathF.Round(position.Y))
+                : position;
             _camera.Rotation = transform.WorldRotation;
             _camera.Zoom = entity.Get<CameraComponent>().Zoom;
             return; // exactly one camera per scene

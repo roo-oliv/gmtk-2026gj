@@ -19,8 +19,9 @@ public sealed class GoalComponent;
 /// (<c>gmtk.EnemySpawn</c>).</summary>
 public sealed class EnemySpawnComponent
 {
-    /// <summary>"walker" | "flyer" | "lunger" | "boss".</summary>
-    public string Kind = "walker";
+    /// <summary>A bestiary name — "skeleton" | "skull" (see <c>EnemyKind</c>). Unknown names spawn a
+    /// skeleton and are reported, so a scene authored against an older bestiary still plays.</summary>
+    public string Kind = "skeleton";
 }
 
 /// <summary>A chest CANDIDATE spot: at world start (and each reset) <c>ChestSystem</c> deals the

@@ -40,12 +40,14 @@ using MonoDreams.System.Physics;
 namespace Gmtk2026.Screens;
 
 /// <summary>
-/// The roguelike world-run prototype: boots the native <c>proto.mdscene</c> world (terrain,
-/// thorns, chest spots, enemy spawn points, the boss gate, spawn + exit — all component-serialized
-/// scene entities), builds the code-side player + HUD over it, and runs the loop: kill for coins →
-/// open chests → carry items (power up, speed down) → beat the clock to the exit; the boss at the
-/// world's center gates the way. The inventory menu (Tab) freezes the whole gated block — the
-/// strategic pause.
+/// The roguelike CYCLE ARENA: boots the native <c>proto.mdscene</c> world (terrain, hazards, chest
+/// spots, enemy spawn points, the player spawn — all component-serialized scene entities), builds
+/// the code-side player + HUD over it, and runs the loop: a bounded arena full of tier-0 enemies
+/// and a 100-second countdown; every time it hits zero half the enemies die and the survivors get
+/// 2.2x deadlier and tougher (<c>WorldCycleSystem</c>), until one hardened enemy is left and the
+/// clock rests at zero. Kill for coins → open chests → carry items (power up, speed down); every
+/// kill is one fewer body for the next doubling. The inventory menu (Tab) freezes the whole gated
+/// block — the strategic pause.
 ///
 /// <para><b>The editor runs over THIS screen</b> (CORE_TENETS §9 — the editor is the running game
 /// under a run configuration, not a separate screen): under <c>MONODREAMS_EDITOR=1</c> the
@@ -72,10 +74,29 @@ public sealed class GameplayScreen : IGameScreen
     private readonly RenderTarget2D _hudTarget;
     private readonly GameInputs _inputs = new();
     private readonly PlayerTuning _tuning = new();
+    private readonly Gameplay.Generation.WorldSpec _worldSpec = new();
+    private WorldGenSystem _worldGen = null!;
     private readonly PauseGate _pause = new();
     private readonly StatusLine _status = new();
     private readonly BitmapFont _font;
     private readonly Texture2D _pixel;
+    private readonly Texture2D _witchAtlas;   // resolved once via the shared file: resolver
+    private readonly Texture2D _slashFxSheet; // the detached slash effect (crescent + trail)
+    private readonly Texture2D _adveSheet;    // terrain tileset + the decoration props
+    // The hand-drawn bestiary and the coins it drops (EnemySprites / CoinSprites), all 1:1 art.
+    private readonly Texture2D _skeleton;
+    private readonly Texture2D _skull;
+    private readonly Texture2D _skeletonDead;
+    private readonly Texture2D _skullDead;
+    private readonly Texture2D _coinFalling;
+    private readonly Texture2D _coinIdle;
+    private readonly Texture2D _blueFire;     // the life meter AND the fires enemies shed on death
+    private ColliderDebugSystem _colliderDebug; // debug_colliders overlay; damage sites flash it
+
+    /// <summary>debug_colliders: blink a collider white when an ATTACK lands on it. Late-bound —
+    /// the update pipeline (which owns the damage systems) is built before the draw pipeline that
+    /// creates the overlay, so this resolves the system at call time, not at wiring time.</summary>
+    private void FlashCollider(Entity collider) => _colliderDebug?.Flash(collider);
 
     private readonly bool _editorEnabled;
     private readonly EditorSession? _session;
@@ -116,6 +137,16 @@ public sealed class GameplayScreen : IGameScreen
         // texture loader/resolver serves the scene reader, the tile bake, and sprite animation.
         var fileTextures = GameplayLayers.CreateFileTextureLoader(graphicsDevice, content);
         var resolveTexture = GameplayLayers.CreateTextureResolver(content, fileTextures);
+        _witchAtlas = resolveTexture(WitchSprites.AtlasKey);
+        _slashFxSheet = resolveTexture(WitchSprites.FxKey);
+        _adveSheet = resolveTexture(AdveSprites.SheetKey);
+        _blueFire = resolveTexture(FireSprites.BlueKey);
+        _skeleton = resolveTexture(EnemySprites.SkeletonKey);
+        _skull = resolveTexture(EnemySprites.SkullKey);
+        _skeletonDead = resolveTexture(EnemySprites.SkeletonDeadKey);
+        _skullDead = resolveTexture(EnemySprites.SkullDeadKey);
+        _coinFalling = resolveTexture(CoinSprites.FallingKey);
+        _coinIdle = resolveTexture(CoinSprites.IdleKey);
 
         // Detection must be constructed before the collider entities exist (its component-added
         // subscription auto-tags them) — Load() runs after this constructor, so we're safe.
@@ -217,6 +248,22 @@ public sealed class GameplayScreen : IGameScreen
             tileBake = new TileGridBakeSystem(_world, resolveTexture, GameplayLayers.ConfigureTileCollider);
         }
 
+        // Terrain STREAMS around the camera (TileGridBakeSystem's chunked sprite bake): the world is
+        // far too big to hold one entity per painted cell, so only chunks overlapping the view (+ a
+        // margin) are baked. Wired identically in both compositions — the editor's free view streams
+        // exactly like the game's follow camera.
+        tileBake.FocusBounds = () => camera.VirtualScreenBounds;
+        // One mesh per chunk instead of one sprite entity per cell (see BatchChunks): the generated
+        // world is ~4k visible cells, and paying culling + sprite prep + a sort entry + a SpriteBatch
+        // quad for each of them was the bulk of the frame. Terrain does not Y-sort or get reordered
+        // per layer here, which is what makes the trade safe.
+        tileBake.BatchChunks = true;
+
+        // The world itself is GENERATED, not loaded (a roguelike gets a new layout per run) — the
+        // generator stands exactly where the scene reader would, and re-bakes the grid it hands over.
+        _worldGen = new WorldGenSystem(_world, _worldSpec, _pixel, tileBake.Bake, debugDir,
+            decorSheet: _adveSheet);
+
         UpdateSystem = BuildUpdatePipeline(inputSystem, replay, sceneReader, tileBake, detection, runner, resolveTexture);
         DrawSystem = BuildDrawPipeline(spriteBatch, graphicsDevice, camera, debugDir);
 
@@ -240,6 +287,9 @@ public sealed class GameplayScreen : IGameScreen
             p.Add("cursorInput", _editor.CursorInput, EditTimeBehavior.RunNormally);
 
         p.Add("sceneReader", sceneReader, EditTimeBehavior.RunNormally);
+        // The level source. Ahead of the tile bake (it hands the bake a grid) and of everything that
+        // reads markers (spawns, chests, run flow), so a rebuilt world is never half-applied.
+        p.Add("worldGen", _worldGen, EditTimeBehavior.RunNormally);
         p.Add("logic.tileBake", tileBake, EditTimeBehavior.RunNormally);
 
         if (_editor != null)
@@ -262,23 +312,44 @@ public sealed class GameplayScreen : IGameScreen
         // ▶, or a plain run) they run exactly as before.
         p.Add("logic.menu", new InventoryMenuSystem(_world, _inputs, _pause, _tuning, _status, _font),
             EditTimeBehavior.Freeze);
-        p.Add("logic.game", new PausableSystem(new SequentialSystem<GameState>(
-                new PlayerControlSystem(_world, _inputs, _tuning),
-                new AttackSystem(_world, _inputs, _tuning, _pixel),
-                new EnemyBehaviorSystem(_world, _tuning),
-                new TransformVelocitySystem(_world, runner),
-                detection,
-                new SolidCollisionResolutionSystem(_world),
-                new PlayerContactSystem(_world),
-                new EnemyContactSystem(_world, _tuning),
-                new HazardResponseSystem(_world, _tuning),
-                new ChestSystem(_world, _inputs, _tuning, _status, _pause),
-                new DroppedItemSystem(_world, _tuning, _status, _pause),
-                new HealBlobSystem(_world, _tuning),
-                new EnemySpawnSystem(_world, _pixel),
-                new SpriteAnimationSystem(_world, resolveTexture)), _pause),
-            EditTimeBehavior.Freeze);
+        // The gameplay block as a NAMED GROUP, not one opaque composite (CORE_TENETS §9: "a screen
+        // must never pre-build an opaque composite for anything it wants inspectable"). Each child
+        // carries its own pause wrapper — identical behaviour to one wrapper around the block, since
+        // they all skip together — and in exchange every system is individually visible in the
+        // editor's systems panel, individually toggleable, and individually TIMED under
+        // MONODREAMS_PROFILE=1. That is how the frame budget stopped being a mystery.
+        p.AddGroup("logic.game", EditTimeBehavior.Freeze, g =>
+        {
+            void Pausable(string name, ISystem<GameState> system) =>
+                g.Add(name, new PausableSystem(system, _pause));
+
+            Pausable("control", new PlayerControlSystem(_world, _inputs, _tuning));
+            Pausable("attack", new AttackSystem(_world, _inputs, _tuning, _pixel, FlashCollider));
+            Pausable("enemies", new EnemyBehaviorSystem(_world, _tuning));
+            Pausable("velocity", new TransformVelocitySystem(_world, runner));
+            Pausable("detection", detection);
+            Pausable("resolution", new SolidCollisionResolutionSystem(_world));
+            Pausable("playerContact", new PlayerContactSystem(_world));
+            Pausable("enemyContact", new EnemyContactSystem(_world, _tuning, FlashCollider));
+            Pausable("hazards", new HazardResponseSystem(_world, _tuning, FlashCollider, WorldBounds));
+            Pausable("chests", new ChestSystem(_world, _inputs, _tuning, _status, _pause));
+            Pausable("items", new DroppedItemSystem(_world, _tuning, _status, _pause));
+            Pausable("lifeFires", new LifeFireSystem(_world, _tuning));
+            // Everything a hit knocks loose — coins, bodies, the shed life fire. It listens for
+            // AttackSystem's and WorldCycleSystem's messages, so it only has to run after them.
+            // Impact specks (smashed bodies today). Sprites over the shared white pixel, so a burst
+            // batches into draws that were happening anyway.
+            Pausable("particles", new ParticleBurstSystem(_world, _pixel));
+            Pausable("debris", new DebrisSystem(_world, _tuning, _pixel,
+                coinFalling: _coinFalling, coinIdle: _coinIdle,
+                skeletonDead: _skeletonDead, skullDead: _skullDead, lifeFire: _blueFire));
+            Pausable("enemySpawn", new EnemySpawnSystem(_world, _pixel, _skeleton, _skull));
+            Pausable("playerAnim", new PlayerAnimationSystem(_world, _tuning));
+            Pausable("spriteAnim", new SpriteAnimationSystem(_world, resolveTexture));
+        });
         p.Add("logic.clock", new WorldClockSystem(_world, _inputs, _pause, _tuning, _font),
+            EditTimeBehavior.Freeze);
+        p.Add("logic.cycle", new WorldCycleSystem(_world, _tuning, _status, _font),
             EditTimeBehavior.Freeze);
         p.Add("logic.flow", new RunFlowSystem(_world, _inputs, _tuning, _pause, _status, _font),
             EditTimeBehavior.Freeze);
@@ -291,9 +362,13 @@ public sealed class GameplayScreen : IGameScreen
         p.AddGroup("camera", EditTimeBehavior.Freeze, g =>
         {
             g.Add("follow", new CameraFollowSystem(_world));
-            g.Add("sync", new CameraSyncSystem(_world, _camera));
+            g.Add("sync", new CameraSyncSystem(_world, _camera, pixelSnap: true));
         });
 
+        // The life meter (the row of fires) is HUD-target SPRITES, and the Edit-mode HUD preview only
+        // re-projects screen-space TEXT into the camera frame — so it Freezes rather than sitting
+        // glued to the editor window's corner; ▶ Play shows it where the player sees it.
+        p.Add("hud.life", new LifeHudSystem(_world, _tuning, _blueFire), EditTimeBehavior.Freeze);
         p.Add("hud.stats", new StatsHudSystem(_world, _font), EditTimeBehavior.RunNormally);
 
         if (_editor != null)
@@ -336,7 +411,11 @@ public sealed class GameplayScreen : IGameScreen
         p.AddGroup("drawPrep", EditTimeBehavior.RunNormally, g =>
         {
             g.Add("culling", new CullingSystem(_world, camera));
-            g.Add("spritePrep", new SpritePrepSystem(_world, graphicsDevice, pixelPerfectRendering: false));
+            // PIXEL ART: sprite positions AND the camera snap to whole world pixels, so every art pixel
+            // covers exactly GameplayLayers.CameraZoom screen pixels. Without both halves a fractional
+            // camera or a sprite mid-arc renders the same art pixel 1px wide here and 3px there — which
+            // is the "fake pixels" look, and it is the same complaint as a mismatched HUD scale.
+            g.Add("spritePrep", new SpritePrepSystem(_world, graphicsDevice, pixelPerfectRendering: true));
             // Scene layers (designer-created): remap members' just-prepped draw depths from
             // (layer order, within-layer key); hidden layers draw transparent. Layer-less
             // entities pass through untouched.
@@ -344,6 +423,17 @@ public sealed class GameplayScreen : IGameScreen
             g.Add("ySort", new YSortSystem(_world, camera, _layers));
             g.Add("textPrep", new TextPrepSystem(_world, pixelPerfectRendering: false));
         });
+
+        // debug_colliders (PlayerTuning.DebugColliders): the player / enemy / hazard collider
+        // outlines, always on and blinking WHITE on every registered contact. Filtered to those
+        // three — the terrain bakes ~90 merged colliders that would otherwise bury the overlay.
+        // Runs after the draw prep so its transient meshes survive to the render this frame.
+        ColliderDebugSystem.Enabled = _tuning.DebugColliders;
+        _colliderDebug = new ColliderDebugSystem(_world)
+        {
+            Filter = e => e.Has<PlayerStateComponent>() || e.Has<EnemyComponent>() || e.Has<HazardComponent>(),
+        };
+        p.Add("debug.colliders", _colliderDebug, EditTimeBehavior.RunNormally);
 
         if (_editor != null)
         {
@@ -369,6 +459,10 @@ public sealed class GameplayScreen : IGameScreen
 
         p.Add("screenshots", new ScreenshotCaptureSystem(graphicsDevice, captureIntervalSeconds: 0.5f, debugDir)
         {
+            // Camera AND player pose in the filename: agents map screenshot pixels to world
+            // coordinates, and can tell "the player left the view" from "the camera drifted".
+            AnnotateFilename = () => FormattableString.Invariant(
+                $"cam{camera.Position.X:F0}x{camera.Position.Y:F0}z{camera.Zoom:F2}_ply{PlayerPose()}"),
             IsEnabled = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCREENSHOT") == "1",
         }, EditTimeBehavior.RunNormally);
 
@@ -391,7 +485,7 @@ public sealed class GameplayScreen : IGameScreen
             _editor.Transport.RebuildCodeContent = CreateCodeContent;
             _editor.Transport.ReloadSceneContent = () =>
             {
-                LoadSceneAndPlacePlayer(content);
+                LoadWorldAndPlacePlayer(content);
             };
             _editor.Transport.KeepAlive = entity =>
                 (entity.Has<EntityInfoComponent>() && entity.Get<EntityInfoComponent>().Type
@@ -403,7 +497,7 @@ public sealed class GameplayScreen : IGameScreen
 
             CreateCodeContent();
             if (!_editor.RestorePendingActivation(screenController.State))
-                LoadSceneAndPlacePlayer(content);
+                LoadWorldAndPlacePlayer(content);
             _editor.BindSceneCatalog(GameRoot.Screen.Gameplay,
                 () => screenController.RegisteredScreens,
                 entry => screenController.LoadScreen(entry.ScreenName));
@@ -414,8 +508,8 @@ public sealed class GameplayScreen : IGameScreen
         }
 
         CreateCodeContent();
-        LoadSceneAndPlacePlayer(content);
-        Logger.Info($"Gameplay loaded: world '{SceneId}'.");
+        LoadWorldAndPlacePlayer(content);
+        Logger.Info($"Gameplay loaded: {DescribeWorld()}.");
     }
 
     /// <summary>The code-built (never serialized) content: the player, the slash flash, and the
@@ -423,7 +517,8 @@ public sealed class GameplayScreen : IGameScreen
     /// <c>RebuildCodeContent</c>; the scene load that follows repositions the player.</summary>
     private void CreateCodeContent()
     {
-        GameplayFactory.CreatePlayer(_world, new Vector2(120, -100), _pixel, _tuning);
+        var player = GameplayFactory.CreatePlayer(_world, new Vector2(120, -100), _pixel, _tuning, _witchAtlas);
+        if (_slashFxSheet != null) GameplayFactory.CreateSlashFx(_world, _slashFxSheet, player);
         GameplayFactory.CreateSlashFlash(_world, _pixel);
         GameplayFactory.CreateControlsHint(_world, _font);
         if (_editorEnabled) AttachHudLayer();
@@ -476,13 +571,32 @@ public sealed class GameplayScreen : IGameScreen
         }
     }
 
-    /// <summary>Publishes the native scene load (synchronous — the reader handles it before this
-    /// returns) and places the player + camera on the scene's spawn point.</summary>
-    private void LoadSceneAndPlacePlayer(ContentManager content)
+    /// <summary>
+    /// Brings a world into being and puts the player in it. Two sources, one seam:
+    /// <list type="bullet">
+    ///   <item><b>Generated</b> (the default — a roguelike gets a new layout per run):
+    ///   <see cref="WorldGenSystem"/> carves a 6400x2400px multi-biome world from a seed
+    ///   (<c>MONODREAMS_SEED</c> pins it) and publishes it synchronously.</item>
+    ///   <item><b>Authored</b> (<c>MONODREAMS_SCENE=&lt;id&gt;</c>): loads that native
+    ///   <c>.mdscene</c> instead — how a hand-built level (the original <c>proto</c> arena) is
+    ///   played and edited, and the path the editor's scene catalog uses.</item>
+    /// </list>
+    /// Both end the same way: place the player and camera on the spawn marker, then clamp the camera
+    /// to the world's extent.
+    /// </summary>
+    private void LoadWorldAndPlacePlayer(ContentManager content)
     {
-        if (!NativeLevelLoader.TryPublishSceneLoad(_world, content.RootDirectory, SceneId, _projectContext))
-            Logger.Error($"Gameplay: native scene '{SceneId}' not found in content — the world did not load. " +
-                         "Check the MGCB /copy: entry for Content/Levels/" + SceneId + ".mdscene.");
+        var authoredScene = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCENE");
+        if (!string.IsNullOrWhiteSpace(authoredScene))
+        {
+            if (!NativeLevelLoader.TryPublishSceneLoad(_world, content.RootDirectory, authoredScene, _projectContext))
+                Logger.Error($"Gameplay: native scene '{authoredScene}' not found in content — the world did " +
+                             "not load. Check the MGCB /copy: entry for Content/Levels/" + authoredScene + ".mdscene.");
+        }
+        else
+        {
+            _world.Publish(new Gameplay.Message.WorldGenerate(WorldGenSystem.InitialSeed()));
+        }
 
         var spawn = FindSpawnPoint();
         PlacePlayerAt(spawn);
@@ -491,12 +605,48 @@ public sealed class GameplayScreen : IGameScreen
         Logger.Info($"Gameplay: player placed at spawn {spawn}.");
     }
 
+    /// <summary>The generated world's extent in world units, generously margined — the last-resort
+    /// fence <c>HazardResponseSystem</c> rewinds a player back over. Null for an authored scene (its
+    /// bounds are whatever the author drew; the arena is closed).</summary>
+    private Rectangle? WorldBounds()
+    {
+        if (_worldGen.Current is not { } world) return null;
+        var origin = _worldGen.GridOrigin;
+        var cell = _worldSpec.CellSize;
+        // A margin of one room's height: inside it the player is merely somewhere odd, outside it they
+        // are gone. Being lenient matters — a legitimate jump above the ceiling must not trip this.
+        const int margin = 512;
+        return new Rectangle(
+            (int)origin.X - margin, (int)origin.Y - margin,
+            world.WidthCells * cell + margin * 2, world.HeightCells * cell + margin * 2);
+    }
+
+    /// <summary>The player's pose for the screenshot filename: world position, grounded flag, and the
+    /// live enemy count — enough to read a run's state off a frame without opening the log.</summary>
+    private string PlayerPose()
+    {
+        using var players = _world.GetEntities().With<PlayerStateComponent>().With<TransformComponent>().AsSet();
+        foreach (var player in players.GetEntities())
+        {
+            var position = player.Get<TransformComponent>().Position;
+            var grounded = player.Get<PlayerStateComponent>().Grounded ? "g" : "a";
+            return FormattableString.Invariant($"{position.X:F0}x{position.Y:F0}{grounded}");
+        }
+        return "none";
+    }
+
+    /// <summary>Which world is live, for the log: the generated seed or the authored scene id.</summary>
+    private string DescribeWorld() => _worldGen.Current is { } world
+        ? $"generated world seed {world.Seed} ({world.Rooms.Count} rooms, " +
+          $"{world.WidthCells * _worldSpec.CellSize}x{world.HeightCells * _worldSpec.CellSize}px)"
+        : $"authored scene '{PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCENE") ?? SceneId}'";
+
     private Vector2 FindSpawnPoint()
     {
         using var spawns = _world.GetEntities().With<PlayerSpawnComponent>().With<TransformComponent>().AsSet();
         foreach (var spawn in spawns.GetEntities())
             return spawn.Get<TransformComponent>().Position;
-        Logger.Warning($"Gameplay: scene '{SceneId}' has no PlayerSpawn entity; spawning at a fallback point.");
+        Logger.Warning("Gameplay: the world has no PlayerSpawn entity; spawning at a fallback point.");
         return new Vector2(120, -100);
     }
 
@@ -534,8 +684,8 @@ public sealed class GameplayScreen : IGameScreen
         {
             ref var gizmo = ref entity.Get<GizmoStateComponent>();
             gizmo.SnapEnabled = true;
-            gizmo.GridStep = 32f;
-            gizmo.StampSpacing = 32f;
+            gizmo.GridStep = 8f; // the adve terrain's tile size
+            gizmo.StampSpacing = 8f;
         }
         using var overlaySettings = _world.GetEntities().With<ViewportOverlaySettingsComponent>().AsSet();
         foreach (var entity in overlaySettings.GetEntities())
@@ -545,22 +695,45 @@ public sealed class GameplayScreen : IGameScreen
         }
     }
 
-    /// <summary>Clamp the camera follow inside the world: bounds = the AABB of every level collider,
-    /// shrunk by half the view (at the scene camera's authored zoom).</summary>
+    /// <summary>Clamp the camera follow inside the world: bounds = the AABB of every level collider
+    /// AND every painted tile cell, shrunk by half the view (at the scene camera's authored zoom).
+    /// The cells matter: at load time the terrain's colliders don't exist yet (the tile bake runs
+    /// on the first frame), so a painted world clamped by colliders alone would pin the camera to
+    /// the marker AABB (the gate + exit).</summary>
     private void ApplyCameraBounds()
     {
         var min = new Vector2(float.MaxValue);
         var max = new Vector2(float.MinValue);
         var any = false;
 
-        using var colliders = _world.GetEntities().With<BoxColliderComponent>().With<TransformComponent>().AsSet();
-        foreach (var entity in colliders.GetEntities())
+        using (var colliders = _world.GetEntities().With<BoxColliderComponent>().With<TransformComponent>().AsSet())
         {
-            if (entity.Has<PlayerStateComponent>()) continue;
-            var rect = SATCollision.BoxWorldRect(entity.Get<BoxColliderComponent>(), entity.Get<TransformComponent>());
-            min = Vector2.Min(min, rect.Position);
-            max = Vector2.Max(max, rect.Position + rect.Size);
-            any = true;
+            foreach (var entity in colliders.GetEntities())
+            {
+                if (entity.Has<PlayerStateComponent>()) continue;
+                var rect = SATCollision.BoxWorldRect(entity.Get<BoxColliderComponent>(), entity.Get<TransformComponent>());
+                min = Vector2.Min(min, rect.Position);
+                max = Vector2.Max(max, rect.Position + rect.Size);
+                any = true;
+            }
+        }
+
+        using (var grids = _world.GetEntities()
+                   .With<MonoDreams.Component.Level.TileGridComponent>().With<TransformComponent>().AsSet())
+        {
+            foreach (var entity in grids.GetEntities())
+            {
+                var grid = entity.Get<MonoDreams.Component.Level.TileGridComponent>();
+                var anchor = entity.Get<TransformComponent>().WorldPosition;
+                foreach (var key in grid.Cells.Keys)
+                {
+                    var (cx, cy) = MonoDreams.Component.Level.TileGridComponent.Unpack(key);
+                    var topLeft = anchor + new Vector2(cx * grid.CellSize, cy * grid.CellSize);
+                    min = Vector2.Min(min, topLeft);
+                    max = Vector2.Max(max, topLeft + new Vector2(grid.CellSize));
+                    any = true;
+                }
+            }
         }
         if (!any) return;
 

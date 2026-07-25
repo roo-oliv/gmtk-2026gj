@@ -23,14 +23,16 @@ public sealed class EnemyContactSystem : ISystem<GameState>
     private readonly List<CollisionMessage> _hits = [];
     private readonly IDisposable _subscription;
     private readonly PlayerTuning _t;
+    private readonly Action<Entity> _flashCollider; // debug_colliders: attack landings only
 
     public bool IsEnabled { get; set; } = true;
 
-    public EnemyContactSystem(World world, PlayerTuning tuning)
+    public EnemyContactSystem(World world, PlayerTuning tuning, Action<Entity> flashCollider = null)
     {
         _world = world;
         _subscription = world.Subscribe<CollisionMessage>(On);
         _t = tuning;
+        _flashCollider = flashCollider;
     }
 
     private void On(in CollisionMessage message)
@@ -58,7 +60,9 @@ public sealed class EnemyContactSystem : ISystem<GameState>
             var brain = enemy.Get<EnemyComponent>();
             var health = player.Get<HealthComponent>();
             health.Current -= brain.ContactDamage;
-            Logger.Info($"Hit by {brain.Kind} (-{brain.ContactDamage} HP → {Math.Max(0, health.Current)}).");
+            _flashCollider?.Invoke(player);
+            Logger.Info($"Hit by {brain.Kind} (-{brain.ContactDamage:0} fires → " +
+                        $"{Math.Max(0, health.Current):0} points).");
 
             var away = Math.Sign(player.Get<TransformComponent>().Position.X -
                                  enemy.Get<TransformComponent>().Position.X);

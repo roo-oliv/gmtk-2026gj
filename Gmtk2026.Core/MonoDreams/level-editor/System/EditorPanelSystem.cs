@@ -108,6 +108,10 @@ public sealed class EditorPanelSystem : ISystem<GameState>
 
     // Stable display ids for entities with no EntityInfo name (a panel-local render detail).
     private readonly Dictionary<Entity, int> _displayIds = new();
+
+    /// <summary>Layers already seeded collapsed by <see cref="CollapseNewLayers"/> — seeding is
+    /// once-per-layer, so a designer's expand sticks.</summary>
+    private readonly HashSet<Entity> _autoCollapsedLayers = new();
     private int _nextDisplayId = 1;
 
     private readonly List<PanelRow> _rows = new();
@@ -455,6 +459,7 @@ public sealed class EditorPanelSystem : ISystem<GameState>
         var (update, draw) = _pipelines();
         var selected = FirstSelected();
         var nodes = EntitySceneTree.Build(MaterializeScene());
+        CollapseNewLayers(nodes);
 
         // Only build the scene catalog when the Scenes tab is showing — the provider scans the
         // levels dir (filesystem IO), so it must not run every frame on the Entities/Systems tabs.
@@ -464,6 +469,24 @@ public sealed class EditorPanelSystem : ISystem<GameState>
         _rows.AddRange(EditorPanelModel.Build(
             _state, _shellState.ActiveLeftTab, update, draw, nodes, SceneLabel, selected,
             ProjectInfo(), catalog, _isDirty()));
+    }
+
+    /// <summary>
+    /// Collapses each SCENE LAYER's subtree the first time it is seen, so the Entities tree opens
+    /// on the LAYER LIST (Blender/Aseprite behaviour) instead of one layer's hundreds of members
+    /// pushing every other layer below the fold — the state that made a scene's Indexed layer look
+    /// missing. Only the first sighting seeds it: a designer who expands a layer keeps it expanded
+    /// (the toggle owns it from then on), and layers created later collapse on their own arrival.
+    /// </summary>
+    private void CollapseNewLayers(IReadOnlyList<EntitySceneTree.Node> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (!node.HasChildren || !node.Entity.IsAlive) continue;
+            if (!node.Entity.Has<MonoDreams.Component.Level.SceneLayerComponent>()) continue;
+            if (_autoCollapsedLayers.Add(node.Entity))
+                _state.CollapsedTreeEntities.Add(node.Entity);
+        }
     }
 
     /// <summary>The Project-tab info, with the root middle-truncated to the panel's char budget so a
@@ -736,28 +759,32 @@ public sealed class EditorPanelSystem : ISystem<GameState>
                 if (onArrow) { ToggleTreeEntity(row.Entity); break; }
                 // Layer rows (HP): the leading glyph slots are the verbs — radio = make it the
                 // ACTIVE layer (placements + the brush target it), eye = visibility, padlock =
-                // lock; the row BODY only selects (Inspector binding), like any entity row —
-                // selection and active-ness are deliberately separate axes (Blender's active-dot).
+                // lock. The row BODY selects (Inspector binding) AND activates a usable world
+                // layer — the intuitive "click the layer, then paint/place into it" flow; the
+                // radio stays as the explicit activate-without-reselecting verb. Screen-space
+                // (HUD) and locked layers select without activating (never placement targets).
                 if (row.Entity.IsAlive && row.Entity.Has<MonoDreams.Component.Level.SceneLayerComponent>())
                 {
                     var layer = row.Entity.Get<MonoDreams.Component.Level.SceneLayerComponent>();
-                    if (SystemsPanelLayout.LayerToggleRect(line, 0, scale).Contains(point))
+                    if (SystemsPanelLayout.LayerToggleRect(line, 0, scale, row.Depth).Contains(point))
                     {
                         _shellState.ActiveLayer = row.Entity;
                         break;
                     }
-                    if (SystemsPanelLayout.LayerToggleRect(line, 1, scale).Contains(point))
+                    if (SystemsPanelLayout.LayerToggleRect(line, 1, scale, row.Depth).Contains(point))
                     {
                         layer.Visible = !layer.Visible;
                         _history?.MarkDirty();
                         break;
                     }
-                    if (SystemsPanelLayout.LayerToggleRect(line, 2, scale).Contains(point))
+                    if (SystemsPanelLayout.LayerToggleRect(line, 2, scale, row.Depth).Contains(point))
                     {
                         layer.Locked = !layer.Locked;
                         _history?.MarkDirty();
                         break;
                     }
+                    if (!layer.ScreenSpace && !layer.Locked)
+                        _shellState.ActiveLayer = row.Entity;
                 }
                 SelectEntity(row.Entity);
                 break;
@@ -1456,7 +1483,7 @@ public sealed class EditorPanelSystem : ISystem<GameState>
         else if (isLayerRow)
         {
             SetText(visual.Label, row.Label,
-                SystemsPanelLayout.LayerLabelPosition(line, labelHeight, scale), scale, RowColor(row));
+                SystemsPanelLayout.LayerLabelPosition(line, labelHeight, scale, row.Depth), scale, RowColor(row));
         }
         else
         {
@@ -1487,17 +1514,17 @@ public sealed class EditorPanelSystem : ISystem<GameState>
 
         SetMeshAt(visual.GlyphRadio, EditorIcons.Build(
                 isActive ? EditorIcons.EditorIcon.RadioOn : EditorIcons.EditorIcon.RadioOff,
-                SystemsPanelLayout.LayerGlyphBox(SystemsPanelLayout.LayerToggleRect(line, 0, scale), scale),
+                SystemsPanelLayout.LayerGlyphBox(SystemsPanelLayout.LayerToggleRect(line, 0, scale, row.Depth), scale),
                 isActive ? EditorTheme.Accent : EditorTheme.TextMuted),
             EditorTheme.Depths.Label);
         SetMeshAt(visual.GlyphEye, EditorIcons.Build(
                 layer.Visible ? EditorIcons.EditorIcon.Eye : EditorIcons.EditorIcon.EyeOff,
-                SystemsPanelLayout.LayerGlyphBox(SystemsPanelLayout.LayerToggleRect(line, 1, scale), scale),
+                SystemsPanelLayout.LayerGlyphBox(SystemsPanelLayout.LayerToggleRect(line, 1, scale, row.Depth), scale),
                 layer.Visible ? EditorTheme.Text1 : EditorTheme.TextMuted),
             EditorTheme.Depths.Label);
         SetMeshAt(visual.GlyphLock, EditorIcons.Build(
                 layer.Locked ? EditorIcons.EditorIcon.Lock : EditorIcons.EditorIcon.Unlock,
-                SystemsPanelLayout.LayerGlyphBox(SystemsPanelLayout.LayerToggleRect(line, 2, scale), scale),
+                SystemsPanelLayout.LayerGlyphBox(SystemsPanelLayout.LayerToggleRect(line, 2, scale, row.Depth), scale),
                 layer.Locked ? EditorTheme.Warning : EditorTheme.TextMuted),
             EditorTheme.Depths.Label);
     }

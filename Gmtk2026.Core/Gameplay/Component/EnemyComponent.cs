@@ -2,16 +2,21 @@ using Microsoft.Xna.Framework;
 
 namespace Gmtk2026.Gameplay.Component;
 
+/// <summary>
+/// The bestiary. Two for now, both hand-drawn (<c>EnemySprites</c>) — more will land here, and each
+/// one is a value plus a branch in <c>EnemyBehaviorSystem</c>, a row in <c>EnemySpawnSystem</c>'s
+/// stat table, a weight in each <c>BiomeSpec</c>'s table, and a palette card in
+/// <c>GameplayLayers.TriggerTypes</c>.
+/// </summary>
 public enum EnemyKind
 {
-    /// <summary>Patrols its platform, turns at edges and walls. Contact damage.</summary>
-    Walker,
-    /// <summary>Hovers with a bob; drifts toward the player in range, home otherwise.</summary>
-    Flyer,
-    /// <summary>Waits; telegraphed windup, then a fast horizontal lunge. Hits hard.</summary>
-    Lunger,
-    /// <summary>The world boss: a heavier, leashed lunger guarding the mid-world gate.</summary>
-    Boss,
+    /// <summary>Walking skeleton: patrols its platform, turns at walls and ledges, and walks the
+    /// player down when one comes near. No jump, no flight — the ground is all it has.</summary>
+    Skeleton,
+
+    /// <summary>Flying skull: drifts around its post on a float bob, homes in on a nearby player.
+    /// The bob is deliberate — it is also what keeps it from wedging itself against geometry.</summary>
+    Skull,
 }
 
 public enum EnemyState
@@ -34,7 +39,20 @@ public sealed class EnemyComponent(EnemyKind kind)
     public Vector2 Home;
     public int Dir = 1;
     public float ContactDamage;
-    public int Bounty;
+
+    /// <summary>Coins shaken loose by EVERY connecting hit, not by the kill — so chipping away at
+    /// something tough pays as you go. Scales with the enemy's strength; the weakest gives one.</summary>
+    public int CoinsPerHit = 1;
+
     public float MoveSpeed;
     public bool UsesGravity;
+
+    /// <summary>Per-enemy phase for anything that oscillates (the skull's float), so a crowd of them
+    /// never moves in lockstep. Seeded from the spawn position: deterministic, and free.</summary>
+    public float Phase;
+
+    /// <summary>How many countdown cycles this enemy has SURVIVED (0 = the low-level spawn). Each
+    /// cycle multiplies its damage and health by <c>PlayerTuning.CyclePowerStep</c>; the tier also
+    /// drives its tint so a hardened survivor reads at a glance.</summary>
+    public int Tier;
 }

@@ -152,7 +152,7 @@ public sealed class ChestSystem : ISystem<GameState>
             _pause.MenuOpen = true; // new item → auto-open the inventory (time freezes)
             _status.Show($"GOT {item.Name} [{item.Tier}]"); // stats live on the auto-opened menu
             Logger.Info($"Chest ({chest.Tier}) opened for {chest.Cost}: {item.Name} [{item.Tier}] " +
-                        $"— power x{loadout.DamageMultiplier:0.00}, speed {loadout.SpeedFactor:P0}, coins {loadout.Coins}. " +
+                        $"— power x{loadout.DamageMultiplier:0.00}, coins {loadout.Coins}. " +
                         "Inventory auto-opened.");
             return;
         }

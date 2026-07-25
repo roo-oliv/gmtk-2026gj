@@ -72,7 +72,7 @@ public sealed class DroppedItemSystem : ISystem<GameState>
                 loadout.Recompute();
                 _pause.MenuOpen = true; // new item → auto-open the inventory (time freezes)
                 _status.Show($"PICKED UP {item.Item.Name} [{item.Item.Tier}]"); // stats live on the menu
-                Logger.Info($"Picked up {item.Item.Name} [{item.Item.Tier}] — speed {loadout.SpeedFactor:P0}. " +
+                Logger.Info($"Picked up {item.Item.Name} [{item.Item.Tier}] — power x{loadout.DamageMultiplier:0.00}. " +
                             "Inventory auto-opened.");
                 _collected.Add(drop);
             }

@@ -54,6 +54,24 @@ public static class GameplayLayers
     public static DrawLayerMap CreateMap() => DrawLayerMap.FromEnum<GameLayer>();
 
     /// <summary>
+    /// The camera zoom the game runs at — and therefore the ONLY scale factor in the game.
+    ///
+    /// <para><b>Every art pixel is the same size on screen, everywhere.</b> World art is drawn 1:1 (an
+    /// 8px terrain tile is 8 world px, a 32px enemy cell is 32) and the camera magnifies all of it by
+    /// this, so one art pixel is exactly this many screen pixels. HUD art therefore has to be drawn at
+    /// <see cref="HudPixelScale"/> to match: an 8px flame in the life meter is 24px on the HUD target,
+    /// the same size as the identical flame lying on the ground. At this zoom the view is 427x240 world
+    /// pixels — sprites read big and you see less of the room, which is the trade. Nothing anywhere is drawn at a
+    /// fractional or mismatched scale — mixed pixel sizes read as fake pixels, and once one thing does
+    /// it the whole screen looks wrong.</para>
+    /// </summary>
+    public const float CameraZoom = 3f;
+
+    /// <summary>Integer scale for HUD art, so a HUD pixel matches a world pixel (see
+    /// <see cref="CameraZoom"/>). It has to move WITH the zoom, or the meter stops matching the world.</summary>
+    public const int HudPixelScale = 3;
+
+    /// <summary>
     /// The gameplay markers as palette trigger types — the Tiled-style "colliders and gameplay on
     /// their own layer, separate from art" workflow. Prefixes REUSE the generator's
     /// <c>EntityInfo.Type</c> strings; colliders reuse its layers; the <c>Configure</c> hook
@@ -82,14 +100,12 @@ public static class GameplayLayers
                 { ActiveLayers = none, Configure = e => e.Set(new PlayerSpawnComponent()) },
             new TriggerType("ChestSpot", "Chest Spot", new Microsoft.Xna.Framework.Vector2(26, 22))
                 { ActiveLayers = none, Configure = e => e.Set(new ChestSpawnComponent()) },
-            new TriggerType("EnemySpawn", "Walker", new Microsoft.Xna.Framework.Vector2(24, 24))
-                { ActiveLayers = none, Configure = e => e.Set(new EnemySpawnComponent { Kind = "walker" }) },
-            new TriggerType("EnemySpawn", "Flyer", new Microsoft.Xna.Framework.Vector2(24, 24))
-                { ActiveLayers = none, Configure = e => e.Set(new EnemySpawnComponent { Kind = "flyer" }) },
-            new TriggerType("EnemySpawn", "Lunger", new Microsoft.Xna.Framework.Vector2(28, 28))
-                { ActiveLayers = none, Configure = e => e.Set(new EnemySpawnComponent { Kind = "lunger" }) },
-            new TriggerType("EnemySpawn", "Boss", new Microsoft.Xna.Framework.Vector2(48, 48))
-                { ActiveLayers = none, Configure = e => e.Set(new EnemySpawnComponent { Kind = "boss" }) },
+            // The bestiary, one card each (EnemyKind). Marker size = the creature's own hitbox, so what
+            // you place in the editor is the space it will occupy.
+            new TriggerType("EnemySpawn", "Skeleton", EnemySprites.Collider)
+                { ActiveLayers = none, Configure = e => e.Set(new EnemySpawnComponent { Kind = "skeleton" }) },
+            new TriggerType("EnemySpawn", "Skull", EnemySprites.Collider)
+                { ActiveLayers = none, Configure = e => e.Set(new EnemySpawnComponent { Kind = "skull" }) },
         };
     }
 
@@ -98,59 +114,93 @@ public static class GameplayLayers
     public const string ArtFolderName = "Art";
 
     /// <summary>
-    /// The 16-case exposure mapping of the Treasure Hunters <c>Terrain (32x32)</c> sheet
-    /// (mask bits: U=1 R=2 D=4 L=8, SET = same neighbor): the 3×3 island block at cells (0..2,0..2),
-    /// the 1-wide column at (4,0..2), the 1-tall row caps at (0..2,4), the isolated block at (4,4),
-    /// with top-edge and interior variants as random alternates. The reference DSL for any future
-    /// sheet — swap the cell indices, keep the masks.
+    /// The 16-case exposure rules (mask bits: U=1 R=2 D=4 L=8, SET = same neighbor) for one adve
+    /// terrain block whose 5x5 frame sits at sheet cell (<paramref name="cx"/>,<paramref name="cy"/>)
+    /// (8px cells, 24 columns — see <c>tools/build-adve-sheets.py</c>). Corners/edges/interiors map
+    /// from the frame's geometry; the pack's own idiom covers the thin cases (1-tall shelves reuse
+    /// the top row, 1-wide columns the left column, caps the corners). Block bases: dirt (1,1),
+    /// stone (9,1), moss (1,8), dark (9,8), snow (1,15), copper (9,15).
     /// </summary>
-    public const string TerrainAutotileRules =
-        "0:4,4 1:4,2 2:0,4 3:0,2 4:4,0 5:4,1 6:0,0 7:0,1 8:2,4 9:2,2 10:1,4 11:1,2 12:2,0 13:2,1 " +
-        "14:1,0|13,0 15:1,1|6,0|7,0";
+    public static string BlockRules(int cx, int cy)
+    {
+        string Cell(int dc, int dr) => $"{cx + dc},{cy + dr}";
+        return
+            $"0:{Cell(0, 0)} 1:{Cell(0, 4)} 2:{Cell(0, 0)} 3:{Cell(0, 4)} 4:{Cell(0, 0)} " +
+            $"5:{Cell(0, 1)}|{Cell(0, 2)}|{Cell(0, 3)} 6:{Cell(0, 0)} " +
+            $"7:{Cell(0, 1)}|{Cell(0, 2)}|{Cell(0, 3)} 8:{Cell(4, 0)} 9:{Cell(4, 4)} " +
+            $"10:{Cell(1, 0)}|{Cell(2, 0)}|{Cell(3, 0)} " +
+            $"11:{Cell(1, 4)}|{Cell(2, 4)}|{Cell(3, 4)} 12:{Cell(4, 0)} " +
+            $"13:{Cell(4, 1)}|{Cell(4, 2)}|{Cell(4, 3)} " +
+            $"14:{Cell(1, 0)}|{Cell(2, 0)}|{Cell(3, 0)} " +
+            $"15:{Cell(1, 1)}|{Cell(2, 1)}|{Cell(3, 1)}|{Cell(1, 2)}|{Cell(2, 2)}|{Cell(3, 2)}|" +
+            $"{Cell(1, 3)}|{Cell(2, 3)}|{Cell(3, 3)}";
+    }
 
     /// <summary>
-    /// The paint grid this game creates on first paint (the editor's Paint tab + the brush): paint
-    /// <b>Wall</b> and the bake derives autotiled terrain art (Terrain band) + merged Solid
-    /// colliders; paint <b>Spikes</b> and it derives spike sprites + merged Hazard colliders
-    /// carrying <c>gmtk.Hazard</c> (via <see cref="ConfigureTileCollider"/>). One cell = one 32px
-    /// editor grid step.
+    /// The paint grid this game creates on first paint (the editor's Paint tab + the brush): six
+    /// adve terrain flavors (autotiled, merged Solid colliders), plus <b>Lava</b> (surface tiles +
+    /// merged Hazard colliders carrying <c>gmtk.Hazard</c> via <see cref="ConfigureTileCollider"/>)
+    /// and <b>Water</b> (pure visual, no colliders). One cell = one 8px editor grid step (the adve
+    /// tile size; the player collider is 1 cell wide, ~2.25 tall — jump apex ~13 cells).
     /// </summary>
     public static TileGridComponent CreateTileGrid()
     {
         var map = CreateMap();
-        return new TileGridComponent
+        var terrainDepth = map.GetDepth(GameLayer.Terrain);
+        var grid = new TileGridComponent { CellSize = 8f };
+
+        var flavors = new (byte Id, string Name, Microsoft.Xna.Framework.Color Color, int Cx, int Cy)[]
         {
-            CellSize = 32f,
-            Values =
-            {
-                new TilePaintValue
-                {
-                    Id = 1,
-                    Name = "Wall",
-                    Color = new Microsoft.Xna.Framework.Color(96, 112, 144),
-                    ActiveLayers = new[] { CollisionLayers.Solid, CollisionLayers.EnemySolid },
-                    Passive = true,
-                    EntityType = "Solid",
-                    TilesetKey = "file:Art/Terrain/Terrain (32x32).png",
-                    TileSize = 32,
-                    AutotileRules = TerrainAutotileRules,
-                    LayerDepth = map.GetDepth(GameLayer.Terrain),
-                },
-                new TilePaintValue
-                {
-                    Id = 2,
-                    Name = "Spikes",
-                    Color = new Microsoft.Xna.Framework.Color(198, 60, 74),
-                    ActiveLayers = new[] { CollisionLayers.Hazard },
-                    Passive = true,
-                    EntityType = "Thorn",
-                    TilesetKey = "file:Art/Props/Spikes.png",
-                    TileSize = 32,
-                    AutotileRules = null, // single-tile sheet — every cell renders cell (0,0)
-                    LayerDepth = map.GetDepth(GameLayer.Decor),
-                },
-            },
+            (1, "Dirt", new Microsoft.Xna.Framework.Color(139, 87, 54), 1, 1),
+            (2, "Moss", new Microsoft.Xna.Framework.Color(75, 125, 64), 1, 8),
+            (3, "Stone", new Microsoft.Xna.Framework.Color(130, 140, 160), 9, 1),
+            (4, "Dark", new Microsoft.Xna.Framework.Color(70, 75, 95), 9, 8),
+            (5, "Snow", new Microsoft.Xna.Framework.Color(225, 230, 240), 1, 15),
+            (6, "Copper", new Microsoft.Xna.Framework.Color(190, 105, 50), 9, 15),
         };
+        foreach (var f in flavors)
+        {
+            grid.Values.Add(new TilePaintValue
+            {
+                Id = f.Id,
+                Name = f.Name,
+                Color = f.Color,
+                ActiveLayers = new[] { CollisionLayers.Solid, CollisionLayers.EnemySolid },
+                Passive = true,
+                EntityType = "Solid",
+                TilesetKey = AdveSprites.SheetKey,
+                TileSize = 8,
+                AutotileRules = BlockRules(f.Cx, f.Cy),
+                LayerDepth = terrainDepth,
+            });
+        }
+        grid.Values.Add(new TilePaintValue
+        {
+            Id = 7,
+            Name = "Lava",
+            Color = new Microsoft.Xna.Framework.Color(230, 90, 40),
+            ActiveLayers = new[] { CollisionLayers.Hazard },
+            Passive = true,
+            EntityType = "Thorn",
+            TilesetKey = AdveSprites.SheetKey,
+            TileSize = 8,
+            AutotileRules = "15:19,1|20,1", // the lava surface caps; every mask falls back to 15
+            LayerDepth = map.GetDepth(GameLayer.Decor),
+        });
+        grid.Values.Add(new TilePaintValue
+        {
+            Id = 8,
+            Name = "Water",
+            Color = new Microsoft.Xna.Framework.Color(60, 130, 220),
+            ActiveLayers = Array.Empty<int>(), // pure visual — no colliders
+            Passive = true,
+            EntityType = "Water",
+            TilesetKey = AdveSprites.SheetKey,
+            TileSize = 8,
+            AutotileRules = "15:17,1|18,1", // the water surface caps
+            LayerDepth = map.GetDepth(GameLayer.Decor),
+        });
+        return grid;
     }
 
     /// <summary>The game half of the tile bake: attaches the gameplay component a baked collider's

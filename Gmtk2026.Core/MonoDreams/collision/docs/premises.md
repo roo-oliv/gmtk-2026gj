@@ -389,3 +389,21 @@ rule, multi-collider bodies, the four-entity message, and the perf smoke now car
 protection (`SATCollisionTests`, `ColliderEntityTests`, the milestone suites). The
 pipeline-order premise is the highest-leverage remaining gap — an architectural test would
 catch screens that omit `TransformCommitSystem`.
+
+## Overlapping bodies depenetrate; only separated ones sweep
+
+`TransformCollisionResolutionSystem.ResolveBoxVsBox` checks for a real overlap FIRST and, when the
+two boxes interpenetrate, corrects along the axis of least overlap (the minimum translation vector)
+instead of solving the sweep. A swept solve whose start is INSIDE the target returns a negative
+contact time, and the "contact point" it derives then sits arbitrarily far back along the motion —
+proportional to the TARGET's size. Against one big merged terrain rectangle that is a teleport across
+the rectangle; at a world edge it puts the body outside the world, falling forever. Bodies that merely
+TOUCH do not overlap (`CollisionRect` uses strict bounds), so resting contacts keep taking the sweep
+path exactly as before.
+
+**Why:** penetration is not a sweep. Depenetration is bounded by the overlap, so being stuck inside
+geometry self-heals in a frame or two regardless of how big the collider is.
+**Breaks:** trusting a negative contact time (teleports); capping collider sizes to bound the damage
+instead (reintroduces flush-adjacent seam catching).
+**Tests:** none yet (found and verified in the Gmtk2026 carved world: knockback into a thick wall used
+to eject the player out of the world; now it pushes out of the wall).

@@ -57,13 +57,31 @@
             window.requestAnimationFrame(tickJS);
         }
 
+        // The game's virtual resolution — MUST match Gmtk2026.GameRoot.VirtualWidth/VirtualHeight.
+        // The canvas backbuffer is fixed at this size (1:1 with the game's own render targets, so the
+        // final composite never resamples) and CSS scales it to the window; see Index.razor.
+        const GAME_WIDTH = 1280, GAME_HEIGHT = 720;
+
+        // Fit the canvas into the window preserving aspect. Whole-number scales are preferred when the
+        // window can hold one (every game pixel becomes an exact NxN block); otherwise the fractional
+        // fit still renders sharp because image-rendering is pixelated.
+        function fitCanvas() {
+            const canvas = document.getElementById('theCanvas');
+            if (!canvas) return;
+            const scale = Math.min(window.innerWidth / GAME_WIDTH, window.innerHeight / GAME_HEIGHT);
+            const snapped = scale >= 1 ? Math.floor(scale) : scale;
+            canvas.style.width = (GAME_WIDTH * snapped) + 'px';
+            canvas.style.height = (GAME_HEIGHT * snapped) + 'px';
+        }
+
         window.initRenderJS = (instance) => {
             window.theInstance = instance;
 
             var canvas = document.getElementById('theCanvas');
-            var holder = document.getElementById('canvasHolder');
-            canvas.width = holder.clientWidth;
-            canvas.height = holder.clientHeight;
+            canvas.width = GAME_WIDTH;
+            canvas.height = GAME_HEIGHT;
+            fitCanvas();
+            window.addEventListener('resize', fitCanvas);
 
             // keep canvas focusable so it receives keyboard input
             canvas.setAttribute('tabindex', '0');

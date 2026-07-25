@@ -1,0 +1,384 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using DefaultEcs;
+using DefaultEcs.System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Gmtk2026.Gameplay.Component;
+using Gmtk2026.Gameplay.Message;
+using MonoDreams.Component;
+using MonoDreams.Component.Draw;
+using MonoDreams.State;
+
+namespace Gmtk2026.Gameplay.Systems;
+
+/// <summary>
+/// Everything a hit knocks loose, and what becomes of it: <b>coins</b> off every connecting blow, and
+/// the <b>body</b> an enemy leaves behind when it dies (plus the one blue life fire a kill is worth,
+/// handed to <c>LifeFireSystem</c> to float and be collected).
+///
+/// <para><b>It listens rather than being called.</b> <c>AttackSystem</c> publishes
+/// <see cref="EnemyStruck"/> and <see cref="EnemyDied"/>; <c>WorldCycleSystem</c> publishes the same
+/// death message with <c>Rewards: false</c> when the countdown culls the world. Neither has to know
+/// what a coin looks like or where a corpse lands, and there is exactly one place that does.</para>
+///
+/// <para><b>Physics without colliders.</b> A dropped thing keeps the momentum of the blow, arcs under
+/// gravity, and lands on the first surface under it — found by a TILE-GRID lookup
+/// (<c>TerrainProbe.TryGroundBelow</c>), not by joining the broadphase. Hundreds of coins and corpses
+/// swept against every collider in the world would be real work for things that are decoration the
+/// moment they stop moving. On landing, gravity is done: the piece is frozen where it sits, the coin
+/// swaps its tumble for the resting glint, and nothing touches it again until the player walks into it.
+/// </para>
+///
+/// <para><b>Coins land on coins.</b> Each resting coin claims a slot — an 8px column over the surface it
+/// landed on — and the slot counts its occupants, so the second coin in a slot rests a few pixels over
+/// the first and a pile grows upward. Collecting one gives its place back.</para>
+/// </summary>
+public sealed class DebrisSystem : ISystem<GameState>
+{
+    /// <summary>Cells wide for one coin stack — the terrain cell size, so a slot is a tile column.</summary>
+    private const int StackColumnWidth = 8;
+
+    /// <summary>Pixels a coin rises per coin already resting in its slot.</summary>
+    private const float StackStep = 3f;
+
+    private readonly World _world;
+    private readonly EntitySet _debris;
+    private readonly EntitySet _coins;
+    private readonly EntitySet _players;
+    private readonly PlayerTuning _t;
+    private readonly TerrainProbe _probe;
+    private readonly Texture2D? _coinFalling;
+    private readonly Texture2D? _coinIdle;
+    private readonly Texture2D? _skeletonDead;
+    private readonly Texture2D? _skullDead;
+    private readonly Texture2D? _lifeFire;
+    private readonly Texture2D _pixel;
+
+    private readonly Dictionary<(int Column, int Surface), int> _stack = new();
+    private readonly List<Entity> _doomed = [];
+    private readonly List<IDisposable> _subscriptions = [];
+    private bool _clearRequested;
+    private bool _capWarned;
+
+    public bool IsEnabled { get; set; } = true;
+
+    public DebrisSystem(World world, PlayerTuning tuning, Texture2D pixel, TerrainProbe? probe = null,
+        Texture2D? coinFalling = null, Texture2D? coinIdle = null,
+        Texture2D? skeletonDead = null, Texture2D? skullDead = null, Texture2D? lifeFire = null)
+    {
+        _world = world;
+        _t = tuning;
+        _pixel = pixel;
+        _probe = probe ?? new TerrainProbe(world);
+        _coinFalling = coinFalling;
+        _coinIdle = coinIdle;
+        _skeletonDead = skeletonDead;
+        _skullDead = skullDead;
+        _lifeFire = lifeFire;
+
+        _debris = world.GetEntities().With<DebrisComponent>().With<TransformComponent>().AsSet();
+        _coins = world.GetEntities().With<CoinComponent>().With<TransformComponent>().AsSet();
+        _players = world.GetEntities()
+            .With<PlayerStateComponent>()
+            .With<PlayerLoadoutComponent>()
+            .With<TransformComponent>()
+            .AsSet();
+
+        _subscriptions.Add(world.Subscribe<EnemyStruck>(OnStruck));
+        _subscriptions.Add(world.Subscribe<EnemyDied>(OnDied));
+        _subscriptions.Add(world.Subscribe<RunReset>((in RunReset _) => _clearRequested = true));
+
+        if (coinFalling == null)
+            Logger.Warning($"Coin art missing ({CoinSprites.FallingKey}) — coins render as quads.");
+    }
+
+    // ── Spawning ─────────────────────────────────────────────────────────────────────────────────
+
+    private void OnStruck(in EnemyStruck hit)
+    {
+        // Coins fly the way the blow went, in a small arc — the same toss the body gets, scattered so a
+        // multi-coin drop reads as a handful rather than one sprite.
+        for (var i = 0; i < hit.Coins; i++)
+        {
+            var spread = hit.Coins == 1 ? 0f : (i / (hit.Coins - 1f) - 0.5f) * 2f; // -1..1
+            var velocity = new Vector2(
+                hit.HitDirection.X * _t.CoinTossSpeedX * (1f + spread * 0.35f),
+                -_t.CoinTossSpeedY * (1f - MathF.Abs(spread) * 0.2f));
+            SpawnCoin(hit.Position + new Vector2(spread * 4f, 0f), velocity);
+        }
+    }
+
+    private void OnDied(in EnemyDied death)
+    {
+        SpawnCorpse(death.Kind, death.Position, new Vector2(
+            death.HitDirection.X * _t.CorpseTossSpeedX,
+            -_t.CorpseTossSpeedY));
+
+        // A culled enemy pays nothing (see EnemyDied.Rewards) — only what the player killed does.
+        if (death.Rewards) SpawnLifeFire(death.Position, death.HitDirection);
+    }
+
+    private void SpawnCoin(Vector2 position, Vector2 velocity)
+    {
+        var coin = _world.CreateEntity();
+        coin.Set(new EntityInfoComponent("Coin"));
+        coin.Set(new TransformComponent(position));
+        var lit = _coinFalling != null;
+        coin.Set(new SpriteInfoComponent
+        {
+            SpriteSheet = _coinFalling ?? _pixel,
+            AssetKey = lit ? CoinSprites.FallingKey : null,
+            Source = lit ? CoinSprites.CellRect(0) : new Rectangle(0, 0, 1, 1),
+            Size = lit ? new Vector2(CoinSprites.Cell) : new Vector2(6, 6),
+            Origin = lit ? CoinSprites.FallingOrigin : new Vector2(0.5f, 1f),
+            // The artist drew the tumble travelling left-to-right, so a coin thrown the other way is
+            // the same clip mirrored.
+            FlipHorizontally = lit && velocity.X < 0,
+            Color = lit ? Color.White : Palette.CoinPickup,
+            Target = RenderTargetID.Main,
+            LayerDepth = 0.6f,
+        });
+        coin.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
+        if (lit) coin.Set(new SpriteAnimationComponent { Frames = CoinSprites.Falling });
+        coin.Set(new CoinComponent(1));
+        coin.Set(new DebrisComponent(velocity));
+    }
+
+    private void SpawnCorpse(EnemyKind kind, Vector2 position, Vector2 velocity)
+    {
+        var sheet = kind == EnemyKind.Skull ? _skullDead : _skeletonDead;
+        if (sheet == null) return; // no art, no body — a corpse is pure decoration
+
+        var corpse = _world.CreateEntity();
+        corpse.Set(new EntityInfoComponent("Corpse", kind.ToString()));
+        corpse.Set(new TransformComponent(position));
+        corpse.Set(new SpriteInfoComponent
+        {
+            SpriteSheet = sheet,
+            AssetKey = EnemySprites.DeadKey(kind),
+            Source = EnemySprites.FullCell,
+            Size = new Vector2(EnemySprites.Cell),
+            Origin = EnemySprites.DeadOrigin(kind),
+            // The remains are drawn lying on their LEFT, so a body knocked to the right is the mirror —
+            // the face leads the tumble either way. (A culled enemy has no hit direction and drops
+            // straight down unflipped.)
+            FlipHorizontally = velocity.X > 0,
+            Color = Color.White,
+            Target = RenderTargetID.Main,
+            // Behind the actors: a floor littered with bones should never hide a live enemy.
+            LayerDepth = 0.58f,
+        });
+        corpse.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
+        corpse.Set(new CorpseComponent());
+        corpse.Set(new DebrisComponent(velocity));
+    }
+
+    /// <summary>The one blue fire a kill sheds: it drifts a few pixels the way the blow was travelling
+    /// (i.e. away from whoever struck) and then just floats there — <c>LifeFireSystem</c> owns the drift
+    /// and the pickup.</summary>
+    private void SpawnLifeFire(Vector2 position, Vector2 hitDirection)
+    {
+        var drift = hitDirection.LengthSquared() > 1e-4f
+            ? Vector2.Normalize(hitDirection)
+            : new Vector2(0, -1);
+
+        var fire = _world.CreateEntity();
+        fire.Set(new EntityInfoComponent("LifeFire"));
+        fire.Set(new TransformComponent(position));
+        var lit = _lifeFire != null;
+        fire.Set(new SpriteInfoComponent
+        {
+            SpriteSheet = _lifeFire ?? _pixel,
+            AssetKey = lit ? FireSprites.BlueKey : null,
+            Source = lit ? FireSprites.CellRect(0) : new Rectangle(0, 0, 1, 1),
+            Size = new Vector2(FireSprites.Cell),
+            Origin = lit
+                ? new Vector2(FireSprites.Cell / 2f, FireSprites.Cell / 2f)
+                : new Vector2(0.5f, 0.5f),
+            Color = lit ? Color.White : Palette.LifeFire,
+            Target = RenderTargetID.Main,
+            LayerDepth = 0.62f,
+        });
+        fire.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
+        if (lit)
+            fire.Set(new SpriteAnimationComponent
+            {
+                Frames = FireSprites.Clip(blue: true),
+                // Desynchronize the flicker: the phase rides the drop position, so two fires side by
+                // side never pulse in lockstep (no RNG in a deterministic sim — position is the salt).
+                Time = MathF.Abs(position.X * 0.013f + position.Y * 0.007f) % 1f,
+            });
+        fire.Set(new LifeFireComponent(_t.LifeFireHeal, drift * _t.LifeFireDriftSpeed, position.X * 0.01f));
+    }
+
+    // ── Simulation ───────────────────────────────────────────────────────────────────────────────
+
+    public void Update(GameState state)
+    {
+        if (_clearRequested)
+        {
+            _clearRequested = false;
+            foreach (var piece in _debris.GetEntities()) _doomed.Add(piece);
+            Sweep();
+            _stack.Clear();
+        }
+        if (!IsEnabled) return;
+
+        var dt = state.Time;
+        foreach (var piece in _debris.GetEntities())
+        {
+            var debris = piece.Get<DebrisComponent>();
+            if (debris.Landed) continue;
+
+            var transform = piece.Get<TransformComponent>();
+            var position = transform.Position;
+
+            debris.Velocity.Y = MathF.Min(debris.Velocity.Y + _t.DebrisGravity * dt, _t.MaxFall);
+
+            // A wall stops the sideways throw (one cell lookup) so a coin cannot end up inside rock.
+            if (debris.Velocity.X != 0 &&
+                _probe.IsSolid(position + new Vector2(MathF.Sign(debris.Velocity.X) * 3f, -2f)))
+                debris.Velocity.X = 0;
+
+            var next = position + debris.Velocity * dt;
+
+            if (debris.Velocity.Y > 0 &&
+                _probe.TryGroundBelow(position, next.Y - position.Y + 1f, out var surfaceY))
+            {
+                Land(piece, debris, transform, surfaceY);
+                continue;
+            }
+
+            transform.Position = next;
+            debris.Airtime += dt;
+            // Anything still falling after this long went down a pit; it is never coming back.
+            if (debris.Airtime > _t.DebrisMaxAirSeconds) _doomed.Add(piece);
+        }
+        Sweep();
+
+        CollectCoins();
+        CapCoins();
+    }
+
+    /// <summary>Puts a piece to rest: on the surface, or on top of the coins already there.</summary>
+    private void Land(Entity piece, DebrisComponent debris, TransformComponent transform, float surfaceY)
+    {
+        var restY = surfaceY;
+        if (piece.Has<CoinComponent>())
+        {
+            var coin = piece.Get<CoinComponent>();
+            var key = ((int)MathF.Floor(transform.Position.X / StackColumnWidth), (int)surfaceY);
+            var already = _stack.TryGetValue(key, out var count) ? count : 0;
+            restY = surfaceY - already * StackStep;
+            _stack[key] = already + 1;
+            coin.StackKey = key;
+            coin.Stacked = true;
+
+            if (_coinIdle != null && piece.Has<SpriteAnimationComponent>())
+            {
+                ref var sprite = ref piece.Get<SpriteInfoComponent>();
+                sprite.Origin = CoinSprites.IdleOrigin;
+                sprite.FlipHorizontally = false; // the resting glint has no direction
+                ref var anim = ref piece.Get<SpriteAnimationComponent>();
+                anim.Frames = CoinSprites.Idle;
+                anim.Time = 0f;
+                anim.FrameIndex = -1;   // the animator applies frame 0 (and the texture swap) next pass
+                anim.Playing = true;
+            }
+        }
+
+        transform.Position = new Vector2(transform.Position.X, restY);
+        debris.Velocity = Vector2.Zero;
+        debris.Landed = true;
+    }
+
+    private void CollectCoins()
+    {
+        foreach (var player in _players.GetEntities())
+        {
+            var loadout = player.Get<PlayerLoadoutComponent>();
+            var pos = player.Get<TransformComponent>().Position;
+            var radiusSquared = _t.CoinPickupRadius * _t.CoinPickupRadius;
+            var taken = 0;
+
+            foreach (var coin in _coins.GetEntities())
+            {
+                // Airborne coins count too: catching one on the way up is free and feels good.
+                if (Vector2.DistanceSquared(pos, coin.Get<TransformComponent>().Position) > radiusSquared)
+                    continue;
+                taken += coin.Get<CoinComponent>().Value;
+                Release(coin);
+                _doomed.Add(coin);
+            }
+
+            if (taken > 0)
+            {
+                loadout.Coins += taken;
+                Logger.Debug($"Collected {taken} coin(s) — {loadout.Coins} total.");
+            }
+            Sweep();
+            return;
+        }
+    }
+
+    /// <summary>A run can leave a LOT of small change lying in rooms behind you, and every piece is a
+    /// transform the culling pass still walks. Past the cap the FARTHEST coin from the player goes — the
+    /// one least likely to ever be picked up — and the log says so once.</summary>
+    private void CapCoins()
+    {
+        var count = 0;
+        foreach (var _ in _coins.GetEntities()) count++;
+        if (count <= _t.MaxLiveCoins) return;
+
+        foreach (var player in _players.GetEntities())
+        {
+            var pos = player.Get<TransformComponent>().Position;
+            var farthest = default(Entity);
+            var best = -1f;
+            foreach (var coin in _coins.GetEntities())
+            {
+                var d = Vector2.DistanceSquared(pos, coin.Get<TransformComponent>().Position);
+                if (d <= best) continue;
+                best = d;
+                farthest = coin;
+            }
+            if (!farthest.IsAlive) return;
+            Release(farthest);
+            farthest.Dispose();
+            if (_capWarned) return;
+            _capWarned = true;
+            Logger.Warning($"More than {_t.MaxLiveCoins} coins are lying around — dropping the farthest " +
+                           "ones to keep the frame budget. Collect as you go.");
+            return;
+        }
+    }
+
+    /// <summary>Gives a resting coin's stack slot back, so a collected pile does not leave the next
+    /// coins floating where it used to be.</summary>
+    private void Release(Entity coin)
+    {
+        if (!coin.Has<CoinComponent>()) return;
+        var data = coin.Get<CoinComponent>();
+        if (!data.Stacked) return;
+        if (_stack.TryGetValue(data.StackKey, out var count) && count > 1) _stack[data.StackKey] = count - 1;
+        else _stack.Remove(data.StackKey);
+        data.Stacked = false;
+    }
+
+    private void Sweep()
+    {
+        foreach (var piece in _doomed)
+            if (piece.IsAlive) piece.Dispose();
+        _doomed.Clear();
+    }
+
+    public void Dispose()
+    {
+        foreach (var subscription in _subscriptions) subscription.Dispose();
+        _debris.Dispose();
+        _coins.Dispose();
+        _players.Dispose();
+    }
+}

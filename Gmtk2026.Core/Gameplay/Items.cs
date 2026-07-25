@@ -8,17 +8,12 @@ namespace Gmtk2026.Gameplay;
 public readonly record struct ItemDef(string Name, char Tier, float Power);
 
 /// <summary>
-/// The item table and the carry-weight math. Every carried item boosts power and cripples speed
-/// inversely proportionally:
-/// damage multiplier = 1 + Σpower; speed factor = 1 / (1 + <see cref="SpeedPenaltyK"/>·Σpower),
-/// floored — at zero items you run Meat-Boy fast, at a heavy loadout you walk Hollow-Knight slow.
+/// The item table and the carry math: every carried item boosts power —
+/// damage multiplier = 1 + Σpower. Carrying is NOT taxed; a loadout only ever makes you stronger.
 /// Chest tiers roll from fixed pools: high → A/S, medium → B/C, low → D/E.
 /// </summary>
 public static class Items
 {
-    public const float SpeedPenaltyK = 0.35f;
-    public const float MinSpeedFactor = 0.45f;
-
     private static readonly Dictionary<char, (float Power, string[] Names)> Tiers = new()
     {
         ['S'] = (1.00f, new[] { "Worldsplitter", "Sunfang" }),
@@ -50,7 +45,4 @@ public static class Items
     };
 
     public static float DamageMultiplier(float powerSum) => 1f + powerSum;
-
-    public static float SpeedFactor(float powerSum) =>
-        Math.Max(MinSpeedFactor, 1f / (1f + SpeedPenaltyK * powerSum));
 }

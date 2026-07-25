@@ -9,7 +9,9 @@ using MonoDreams.State;
 
 namespace Gmtk2026.Gameplay.Systems;
 
-/// <summary>Top-left HUD line: HP, coins, and the loadout's power/speed tradeoff at a glance.</summary>
+/// <summary>Top-left HUD line UNDER the life meter: coins and the loadout's power at a glance.
+/// Health deliberately isn't here — <c>LifeHudSystem</c> draws it as the row of fires this line
+/// sits below (a number would just be the same information, worse).</summary>
 public sealed class StatsHudSystem : ISystem<GameState>
 {
     private readonly EntitySet _players;
@@ -20,14 +22,13 @@ public sealed class StatsHudSystem : ISystem<GameState>
     public StatsHudSystem(World world, BitmapFont font)
     {
         _players = world.GetEntities()
-            .With<HealthComponent>()
             .With<PlayerLoadoutComponent>()
             .With<PlayerStateComponent>()
             .AsSet();
 
         _text = world.CreateEntity();
         _text.Set(new EntityInfoComponent("StatsHud"));
-        _text.Set(new TransformComponent(new Vector2(28, 22)));
+        _text.Set(new TransformComponent(new Vector2(28, 58))); // clears the fire row (16 + 32px icons)
         _text.Set(new DynamicTextComponent
         {
             Target = RenderTargetID.HUD,
@@ -47,12 +48,9 @@ public sealed class StatsHudSystem : ISystem<GameState>
         if (!IsEnabled) return;
         foreach (var player in _players.GetEntities())
         {
-            var health = player.Get<HealthComponent>();
             var loadout = player.Get<PlayerLoadoutComponent>();
             ref var text = ref _text.Get<DynamicTextComponent>();
-            text.TextContent =
-                $"HP {health.Current:0}/{health.Max:0}  COINS {loadout.Coins}  " +
-                $"PWR x{loadout.DamageMultiplier:0.0}  SPD {loadout.SpeedFactor:P0}";
+            text.TextContent = $"COINS {loadout.Coins}  PWR x{loadout.DamageMultiplier:0.0}";
             return;
         }
     }

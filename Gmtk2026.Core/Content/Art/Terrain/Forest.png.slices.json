@@ -1,0 +1,20 @@
+{
+  "regions": [
+    { "name": "grass-tuft-small", "x": 0, "y": 0, "w": 16, "h": 16 },
+    { "name": "grass-tuft-tall", "x": 16, "y": 0, "w": 16, "h": 16 },
+    { "name": "flower-red", "x": 32, "y": 0, "w": 16, "h": 16 },
+    { "name": "flower-white", "x": 48, "y": 0, "w": 16, "h": 16 },
+    { "name": "mushroom-orange", "x": 64, "y": 0, "w": 16, "h": 16 },
+    { "name": "mushrooms-red", "x": 80, "y": 0, "w": 16, "h": 16 },
+    { "name": "stones", "x": 96, "y": 0, "w": 16, "h": 16 },
+    { "name": "fern", "x": 112, "y": 0, "w": 16, "h": 16 },
+    { "name": "flowers-yellow", "x": 128, "y": 0, "w": 16, "h": 16 },
+    { "name": "vine-short", "x": 0, "y": 16, "w": 16, "h": 16 },
+    { "name": "vine-long", "x": 16, "y": 16, "w": 16, "h": 16 },
+    { "name": "moss-fringe-a", "x": 32, "y": 16, "w": 16, "h": 16 },
+    { "name": "moss-fringe-b", "x": 48, "y": 16, "w": 16, "h": 16 },
+    { "name": "rubble-a", "x": 64, "y": 16, "w": 16, "h": 16 },
+    { "name": "rubble-b", "x": 80, "y": 16, "w": 16, "h": 16 },
+    { "name": "spiderweb", "x": 96, "y": 16, "w": 16, "h": 16 }
+  ]
+}

@@ -111,8 +111,33 @@ public class GameRoot : Game
     {
         var debugDir = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_DEBUG_DIR")
             ?? PlatformServices.Current.CombinePath(PlatformServices.Current.BaseDirectory, "debug");
-        Logger.Initialize(debugDir);
-        Logger.Info("Gmtk2026 starting.");
+        // Log level: DEBUG on desktop (a file sink is cheap, and the replay harness greps Debug
+        // lines), INFO in a browser (every line becomes a console.log, which is expensive enough that
+        // a world bake's few hundred Debug lines are a visible hitch). MONODREAMS_LOG_LEVEL overrides.
+        var levelName = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_LOG_LEVEL");
+#if MONODREAMS_WEB
+        var defaultLevel = LogLevel.Info;
+#else
+        var defaultLevel = LogLevel.Debug;
+#endif
+        var level = levelName?.ToLowerInvariant() switch
+        {
+            "debug" => LogLevel.Debug,
+            "info" => LogLevel.Info,
+            "warning" or "warn" => LogLevel.Warning,
+            "error" => LogLevel.Error,
+            _ => defaultLevel,
+        };
+        Logger.Initialize(debugDir, level);
+        Logger.Info($"Gmtk2026 starting (log level {level}).");
+
+        // MONODREAMS_PROFILE=1 turns on per-system frame timing (SystemProfiler) — the way to find
+        // out which system is eating the frame, identically on desktop and in the browser (where the
+        // log reaches the dev console).
+        MonoDreams.Debug.SystemProfiler.Enabled =
+            PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_PROFILE") == "1";
+        if (MonoDreams.Debug.SystemProfiler.Enabled)
+            Logger.Info("[perf] per-system profiling ON (MONODREAMS_PROFILE=1).");
 
         InitializeRenderer(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
 
@@ -155,6 +180,11 @@ public class GameRoot : Game
         base.Initialize();
     }
 
+    private float _perfTimer;
+    private readonly global::System.Diagnostics.Stopwatch _frameClock = new();
+    private double _updateMs, _drawMs;
+    private int _timedFrames;
+
     protected override void Update(GameTime gameTime)
     {
         // First-frame HiDPI application (see ApplyEditorHiDpi): the OS window has its real size
@@ -169,13 +199,54 @@ public class GameRoot : Game
             (!_editor && Keyboard.GetState().IsKeyDown(Keys.Escape)))
             Exit();
 
+        if (!MonoDreams.Debug.SystemProfiler.Enabled)
+        {
+            _screenController.Update(gameTime);
+            base.Update(gameTime);
+            return;
+        }
+
+        // MONODREAMS_PROFILE=1: the whole-frame envelope (update + draw wall time) alongside the
+        // per-system table, so "which system" and "is it even the systems" are answered together.
+        _frameClock.Restart();
         _screenController.Update(gameTime);
+        _updateMs += _frameClock.Elapsed.TotalMilliseconds;
+        _timedFrames++;
+        MonoDreams.Debug.SystemProfiler.CountFrame();
+
+        var state = _screenController.State;
+        if (state != null)
+        {
+            _perfTimer += state.Time;
+            if (_perfTimer >= MonoDreams.Debug.SystemProfiler.ReportInterval)
+            {
+                _perfTimer = 0f;
+                var frames = Math.Max(1, _timedFrames);
+                Logger.Info($"[perf] frame envelope: update {_updateMs / frames:0.00}ms + draw " +
+                            $"{_drawMs / frames:0.00}ms = {(_updateMs + _drawMs) / frames:0.00}ms " +
+                            $"({frames} frames; 16.67ms is the 60fps budget)");
+                var report = MonoDreams.Debug.SystemProfiler.Report();
+                if (report != null) Logger.Info(report);
+                _updateMs = _drawMs = 0;
+                _timedFrames = 0;
+            }
+        }
+
         base.Update(gameTime);
     }
 
     protected override void Draw(GameTime gameTime)
     {
+        if (!MonoDreams.Debug.SystemProfiler.Enabled)
+        {
+            _screenController.Draw(gameTime);
+            base.Draw(gameTime);
+            return;
+        }
+
+        _frameClock.Restart();
         _screenController.Draw(gameTime);
+        _drawMs += _frameClock.Elapsed.TotalMilliseconds;
         base.Draw(gameTime);
     }
 

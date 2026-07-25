@@ -54,6 +54,7 @@ public class SpritePrepSystem(World world, GraphicsDevice graphicsDevice, bool p
             drawComponent.Size = spriteInfo.Size;
             drawComponent.SourceRectangle = spriteInfo.Source;
             drawComponent.Color = spriteInfo.Color;
+            drawComponent.FlipHorizontally = spriteInfo.FlipHorizontally;
             drawComponent.LayerDepth = spriteInfo.LayerDepth;
             drawComponent.Origin = spriteInfo.Origin;
         }

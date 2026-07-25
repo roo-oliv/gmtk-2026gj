@@ -27,6 +27,7 @@ public class DrawComponent
     public Texture2D? Texture;
     public Rectangle? SourceRectangle;
     public Vector2 Size;
+    public bool FlipHorizontally; // mirrors the source rect left-to-right (see SpriteInfoComponent)
 
     // Text specific
     public BitmapFont? Font;
@@ -39,6 +40,16 @@ public class DrawComponent
 
     // Mesh specific (for vertex buffer rendering)
     public VertexPositionColor[]? Vertices;
+
+    /// <summary>
+    /// TEXTURED mesh vertices — set these (with <see cref="Texture"/>) instead of
+    /// <see cref="Vertices"/> to draw one mesh sampling a sheet, which is how a whole grid of tiles
+    /// becomes ONE draw instead of one entity-and-quad per cell. <see cref="Indices"/>,
+    /// <see cref="PrimitiveType"/> and <see cref="WorldMatrix"/> work identically for both.
+    /// Mutually exclusive with <see cref="Vertices"/>; <see cref="HasValidMesh"/> accepts either.
+    /// </summary>
+    public VertexPositionColorTexture[]? TexturedVertices;
+
     public int[]? Indices;
     public PrimitiveType PrimitiveType = PrimitiveType.TriangleList;
     public Matrix? WorldMatrix; // TransformComponent matrix for mesh rendering
@@ -70,6 +81,7 @@ public class DrawComponent
         if (Indices is not { Length: > 0 }) return null;
         // A 16-bit index addresses vertices 0..65535, so up to 65536 vertices fit.
         if (Vertices is { Length: > ushort.MaxValue + 1 }) return null;
+        if (TexturedVertices is { Length: > ushort.MaxValue + 1 }) return null;
 
         if (!ReferenceEquals(_indices16Source, Indices))
         {
@@ -121,5 +133,13 @@ public class DrawComponent
         };
     }
 
-    public bool HasValidMesh => Vertices is { Length: > 0 } && Indices is { Length: > 0 };
+    public bool HasValidMesh =>
+        (Vertices is { Length: > 0 } || TexturedVertices is { Length: > 0 }) && Indices is { Length: > 0 };
+
+    /// <summary>Whether this mesh draws textured (<see cref="TexturedVertices"/> + a
+    /// <see cref="Texture"/>) rather than vertex-coloured.</summary>
+    public bool IsTexturedMesh => TexturedVertices is { Length: > 0 } && Texture != null;
+
+    /// <summary>Vertex count of whichever mesh buffer is set.</summary>
+    public int MeshVertexCount => TexturedVertices?.Length ?? Vertices?.Length ?? 0;
 }

@@ -11,6 +11,9 @@ namespace Gmtk2026.Web.Pages
     {
         private Game _game;
 
+        [Microsoft.AspNetCore.Components.Inject]
+        private Microsoft.AspNetCore.Components.NavigationManager Navigation { get; set; }
+
         protected override void OnAfterRender(bool firstRender)
         {
             base.OnAfterRender(firstRender);
@@ -23,6 +26,9 @@ namespace Gmtk2026.Web.Pages
         {
             if (_game == null)
             {
+                // The query string is this platform's environment (WebPlatformServices.SetEnvironment):
+                // must land BEFORE GameRoot's Initialize reads MONODREAMS_* switches.
+                WebPlatformServices.SetEnvironment(Navigation.Uri);
                 _game = new WebGame();
                 _game.Run();
             }

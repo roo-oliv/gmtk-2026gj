@@ -16,11 +16,14 @@ namespace MonoDreams.LevelEditor.Assets;
 /// scene reader uses). The catalog scan never touches this: textures load on first use (arming a
 /// palette item, placing, or rehydrating a loaded scene).
 ///
-/// <para><b>Missing file = loud warning + a visible magenta placeholder, never invisible.</b>
-/// When the PNG cannot be opened or decoded, <see cref="Load"/> logs a <c>Logger.Warning</c> and
-/// returns a shared solid-magenta placeholder texture (generated once), so a scene referencing a
-/// pack the checkout has not downloaded shows unmistakable magenta boxes instead of silently
-/// dropping sprites. The failed path is recorded in <see cref="MissingPaths"/>.</para>
+/// <para><b>No file? Try the built content, THEN complain.</b> When the PNG cannot be opened or
+/// decoded, <see cref="Load"/> falls back to the MGCB content key for the same path with the
+/// extension dropped (<c>Art/Terrain/Adve.png</c> → <c>Art/Terrain/Adve</c>) — which is what lets
+/// <c>file:</c> keys work where there is no filesystem to read: on the web the drop folder is not
+/// there, but the built <c>.xnb</c> is. Only when BOTH miss does it log a <c>Logger.Warning</c> and
+/// return the shared solid-magenta placeholder (generated once), so a scene referencing a pack the
+/// checkout has not downloaded shows unmistakable magenta boxes instead of silently dropping
+/// sprites. The failed path is recorded in <see cref="MissingPaths"/>.</para>
 ///
 /// <para>The stream/decode/placeholder functions are injectable so the loader is unit-testable
 /// without a <c>GraphicsDevice</c> (the production ctor wires TitleContainer +
@@ -157,6 +160,27 @@ public sealed class FileAssetTextureLoader
             Logger.Debug($"[level-editor] Opening asset file '{relativePath}' failed: {ex.Message}");
         }
 
+        // No readable file: fall back to the MGCB CONTENT key for the same path (extension dropped —
+        // "Art/Terrain/Adve.png" → "Art/Terrain/Adve"). This is what makes `file:` keys work on
+        // platforms with no filesystem: on the web the PNGs are not there to open, but their built
+        // .xnb is, so the SAME scene, sprite sheet and animation keys resolve — the drop folder stays
+        // the fast desktop authoring loop, and shipping is "add it to Content.mgcb", not "rewrite
+        // every key". Only the placeholder is left for a key that is in neither place.
+        if (texture == null && _resolveContentKey != null)
+        {
+            var contentKey = StripExtension(relativePath!);
+            try
+            {
+                texture = _resolveContentKey(contentKey);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"[level-editor] Content fallback '{contentKey}' failed: {ex.Message}");
+            }
+            if (texture != null)
+                Logger.Debug($"[level-editor] '{relativePath}' served from MGCB content '{contentKey}'.");
+        }
+
         if (texture == null)
         {
             Logger.Warning($"[level-editor] Missing asset file '{relativePath}' — showing the " +
@@ -182,6 +206,15 @@ public sealed class FileAssetTextureLoader
     {
         _cache.Clear();
         _missing.Clear();
+    }
+
+    /// <summary>"Art/Terrain/Adve.png" → "Art/Terrain/Adve" — an asset path's MGCB content key (MGCB
+    /// strips the extension when it builds). Paths without one pass through.</summary>
+    private static string StripExtension(string relativePath)
+    {
+        var dot = relativePath.LastIndexOf('.');
+        var slash = relativePath.LastIndexOfAny(new[] { '/', '\\' });
+        return dot > slash && dot >= 0 ? relativePath[..dot] : relativePath;
     }
 
     private Texture2D? GetPlaceholder()

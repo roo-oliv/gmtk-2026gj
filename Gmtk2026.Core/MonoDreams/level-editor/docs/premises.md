@@ -3992,6 +3992,28 @@ INDEX corrupt the wrong set after add/remove (commands key by `TilePaintValue.Id
 **Depends on:** this file — "The layers wave…" (the active-layer palette these rule sets belong
 to); level-loading — "The paint grid is authored cells + values…" (the bake the edits re-skin).
 
+## Tile sprites stream per chunk; colliders bake whole
+
+`TileGridBakeSystem` bakes a grid's tile SPRITES per `ChunkCells`-square chunk and only for chunks
+overlapping `FocusBounds` (the camera's world view, wired by the screen) plus a one-chunk margin,
+evicting chunks that leave and baking missing ones at `ChunksPerFrame` (`FirstFillChunks` on a grid's
+first fill, so a loaded level arrives complete). Live sprite entities therefore track the VIEW, not
+the world — a 6400x2400px carved world is ~80k painted cells, and one entity per cell would put 80k
+transforms through culling every frame. Autotile neighbour masks read the WHOLE cell map, so chunk
+borders are seamless. COLLIDERS deliberately do not stream: the greedy merge already makes them few
+(~390 rects for 80k cells) and streaming them would cut merged runs at chunk borders. `FocusBounds`
+null = bake everything at once, byte-identical to the pre-streaming behaviour (tests, headless tools,
+small scenes). `MaxResidentChunks` caps the resident set nearest-view-first so a zoomed-way-out editor
+view cannot ask for the whole world in one frame.
+
+**Why:** world size was bounded by entity count, not by anything intrinsic; chunked sprite baking
+moves the bound to the view. **Breaks:** streaming the colliders too (seam-catching swept AABBs at
+every chunk edge); baking a chunk per frame without a margin (terrain popping in at the screen edge);
+capping the merge to bound corrections (see the collision premise — that is depenetration's job, and
+a cap reintroduces the seams).
+**Tests:** none yet (verified on the Gmtk2026 generated world: 289 enemies, 60fps, no seams).
+**Depends on:** level-loading — "The paint grid is authored cells + values…".
+
 ## Screen-space (HUD) layers preview inside the camera frame while editing
 
 A `SceneLayerComponent.ScreenSpace` layer is a **grouping**, not a draw band: `SceneLayerSystem`

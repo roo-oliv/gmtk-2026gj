@@ -13,11 +13,13 @@ using MonoDreams.State;
 namespace Gmtk2026.Gameplay.Systems;
 
 /// <summary>
-/// THE countdown: ticks the world clock down and renders it as the big numeric timer in the HUD's
-/// top-right corner (red when nearly out). Zero → the run ends
-/// (<see cref="RunResetReason.OutOfTime"/>). The clock holds while the inventory menu is open
-/// (the strategic pause), during the clear celebration (<c>Frozen</c>), and under the T debug
-/// toggle. Runs OUTSIDE the pause gate — the timer must keep rendering while the menu is up.
+/// THE countdown: ticks the cycle clock down and renders it as the big numeric timer in the HUD's
+/// top-right corner (whole SECONDS — "100", "99", … — red when nearly out). Zero publishes
+/// <see cref="CycleAdvance"/> ONCE, and <c>WorldCycleSystem</c> answers it by culling half the
+/// enemies, hardening the survivors and restarting the clock; when only one enemy is left nothing
+/// restarts it and the timer rests at zero. The clock holds while the inventory menu is open (the
+/// strategic pause), during a celebration (<c>Frozen</c>), and under the T debug toggle. Runs
+/// OUTSIDE the pause gate — the timer must keep rendering while the menu is up.
 /// </summary>
 public sealed class WorldClockSystem : ISystem<GameState>
 {
@@ -81,7 +83,7 @@ public sealed class WorldClockSystem : ISystem<GameState>
                     if (!_expiredAnnounced)
                     {
                         _expiredAnnounced = true;
-                        _world.Publish(new RunReset(RunResetReason.OutOfTime));
+                        _world.Publish(new CycleAdvance());
                     }
                 }
             }
@@ -95,9 +97,7 @@ public sealed class WorldClockSystem : ISystem<GameState>
     private void RenderTimer(WorldClockComponent clock)
     {
         var total = Math.Max(0, clock.Remaining);
-        var minutes = (int)(total / 60);
-        var seconds = (int)(total % 60);
-        var text = $"{minutes}:{seconds:00}";
+        var text = ((int)MathF.Ceiling(total)).ToString(); // whole seconds, never minutes
 
         ref var dynamic = ref _timerText.Get<DynamicTextComponent>();
         dynamic.TextContent = text;

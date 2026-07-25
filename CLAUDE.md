@@ -62,22 +62,136 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   screens share: the `GameLayer` draw-band map (LDtk-style named layers), the palette's art bands, the
   gameplay-marker `TriggerType`s (Solid Box / Thorns / Gate / Exit / spawns — colliders + `gmtk.*`
   components authored separately from art), and the `file:`-key texture resolution (SOURCE
-  `Content/Art/` first — drop a PNG, toolbar Refresh, place; no rebuild — output copy as fallback).
+  `Content/Art/` first — drop a PNG, toolbar Refresh, place; no rebuild — then the output copy, then
+  **the MGCB content key for the same path minus its extension**, which is how `file:` keys render in
+  a BROWSER, where there is no filesystem: every `Content/Art/**` PNG has a `#begin` block in
+  `Content.mgcb`, so the same keys resolve from `.xnb` on web with nothing rewritten).
   `Content/Art/MANIFEST.md` documents the artist conventions: `(32x32)` filenames auto-slice into
   tile cards, `Name.anim/` folders become ONE animated card (`core.SpriteAnimation` +
   `SpriteAnimationSystem` — Freeze-gated in Edit so sprites hold frame 0; ▶ Play previews). Editor
-  defaults: snap ON, 32px grid shown, drag paints tile-per-cell. `GameplayScreen`'s scene reader wires
+  defaults: snap ON, 8px grid shown (the adve terrain's tile size), drag paints tile-per-cell. `GameplayScreen`'s scene reader wires
   the `PrefabExpander` + `file:` loader, so editor-authored scenes (prefab instances included) boot in
   the game — keep those seams if you touch the reader.
 - **Terrain painting (LDtk IntGrid-style).** An ACTIVE Indexed layer's value cards paint logical
-  cells (Wall / Spikes / Eraser / your own) with a colored paint-view overlay; `core.TileGrid`
-  serializes cells + values ONLY —
+  cells (Dirt / Moss / Stone / Dark / Snow / Copper / Lava / Water / Eraser — the adve 8px pack,
+  `GameplayLayers.BlockRules` generating each flavor's 16-case rules) with a colored paint-view
+  overlay. Clicking a layer row's BODY selects AND activates it (the radio glyph is the explicit
+  verb); layers open COLLAPSED so the layer list is never buried under one layer's members.
+  `core.TileGrid` serializes cells + values ONLY —
   `TileGridBakeSystem` (registered in BOTH screens) derives autotiled tile sprites (16-case exposure
   rule DSL — `GameplayLayers.TerrainAutotileRules`) and GREEDY-MERGED colliders (never per-cell:
   flush-adjacent colliders seam-catch swept AABBs) as `BakedProductComponent` children that never
   serialize and re-derive on every load (asset/rule edits re-skin the world). Game components attach
   per value via `GameplayLayers.ConfigureTileCollider`. Toolbar Refresh = rescan art + re-skin placed
   `file:` sprites + re-bake grids.
+- **The world is GENERATED at runtime from STOCKED LAYOUTS, one new world per run**
+  (`Gameplay/Generation/` — `WorldSpec` dials, `RoomTemplate` the layout stock, `WorldGenerator` pure
+  logic, `WorldGenSystem` the ECS boundary). An 8x4 lattice of slots = **880x320 cells / 7040x2560px**
+  (~10x the old hand-painted arena) starts as solid bedrock; each slot takes a hand-authored
+  `RoomTemplate` — a closed box of ASCII at 4 cells per character (24x16 chars per slot; `gallery` is
+  2 slots wide, `well` 2 tall, which is where the big areas come from) — and only the connectors
+  actually used get opened, so enclosure is structural and every room is a shape someone designed.
+  A spanning tree over the slots (+35% extra edges for loops) becomes floor-level tunnels and
+  **Z-shaped vertical corridors** (a leg down from the upper room's floor, a landing along the
+  `VerticalBand` of bedrock between the rooms, a hole through the lower room's ceiling) — the dogleg
+  is what absorbs the fact that a ceiling door and a floor door are rarely in the same column; carving
+  one shaft over the union of the two instead cut openings up to 158 cells wide and took out both
+  rooms' floors. 5 biome bands (Grove/Hollow/Foundry/Deep/Frost) each carry their own rock flavor,
+  enemy table (~290 spawn markers) and decoration set; spawn is bottom-left, exit top-right. Seeded
+  (`MONODREAMS_SEED` pins a layout; `RunReset` advances it) and dumpable as a text map with
+  `MONODREAMS_WORLD_MAP=1` — read a seed's level design without playing it. `MONODREAMS_SCENE=<id>`
+  boots an authored `.mdscene` instead (the `proto` arena still plays and edits); generated entities
+  carry `SceneObjectComponent`, so the editor can Save a layout it likes into a real level.
+- **A layout is PROVEN, not eyeballed — two checks, both cheap enough to run every generate.**
+  `JumpReachability` simulates the real controller arc (jump speed / var-jump / gravity / run at the
+  game's own 60Hz step, sweeping the body box) and BFSes standable cells: "the space is connected" and
+  "the player can get there" are different claims and only the second one matters. `LevelDesignRules`
+  is the same idea for SHAPE instead of skin — named placement rules over cells, with `DesignLimits`
+  in player units: `squeeze` (an open pocket too short for a body — the stacked-platforms-with-a-slit
+  bug, which reachability CANNOT see because a cell nobody can stand in is not a cell it wants),
+  `aisle` (too narrow to walk in, not merely to fit in), `headroom` (a surface you can arrive at and
+  not jump from), `thin` (a slab under 3 cells in both axes — the thin-walls look, caught as geometry),
+  `perch` (a surface too short to land on). Both run over every stocked layout once per process (by
+  NAME, so a bad layout is an authoring bug in the log) and over the finished world. Every slab the
+  generator paints is offered to `LevelDesignRules.CanPlacePlatform` FIRST, and a `Cleanup` pass erodes
+  slivers and fills dead pockets that corridor cuts leave behind. The numbers that follow from the
+  jump: a tier is 8 cells up (the jump clears ~10) but only ~8.8 cells ACROSS at that height, so tiers
+  stagger by their own length and never overlap the tier below — overlapping tiers a tier apart leave
+  exactly 4 cells of air, and a 4-cell-thick slab is the thinnest the rules allow, which is why the
+  lowest tier of every layout is attached to the floor and shaft staircases alternate between the two
+  halves of the shaft.
+- **Decoration is CONTEXTUAL** (`WorldGenerator.Decorate` → `WorldDecor` → `WorldGenSystem.BuildDecor`):
+  chosen by what a cell IS, not sprinkled. Fringes hang from overhangs and only where the rock has one
+  (the adve pack draws a drip/creeper/icicle row under each block's 5x5 frame, so `BiomeSpec.FringeRow`
+  tracks its `Flavor`; stone/dark/copper have none and light themselves with wall torches instead),
+  tufts and pots sit on standable floor, and a fall of water or lava pours from a ceiling into the pool
+  or floor beneath it. Pools are template glyphs (`~` lava, `,` water) in the FLOOR row, which makes
+  them recessed basins by construction — one cell of liquid at the bottom of a 3-cell pit, because the
+  pack draws liquid as a surface line and stacking two rows draws two stripes with a gap. Decor is
+  sprites on the Decor band with no collider and no gameplay meaning, so it can never invalidate a
+  reachability verdict.
+- **Terrain STREAMS, so world size costs nothing per frame.** One entity per painted cell is what
+  caps world size (80k cells = 80k transforms walked by culling); `TileGridBakeSystem` bakes tile
+  SPRITES per 16-cell chunk around `FocusBounds` (the camera's view + a margin, wired by the screen)
+  and disposes chunks that leave, so live sprite entities track the VIEW, not the world. Colliders do
+  NOT stream (merged rects are already few — ~390 for 80k cells — and cutting them at chunk borders
+  would reintroduce the seams the merge exists to avoid). Enemies beyond
+  `PlayerTuning.EnemyActivationRadius` sleep (behaviour skipped, collider disabled, state intact).
+  And each chunk bakes as ONE TEXTURED MESH (`TileGridBakeSystem.BatchChunks`, on for this game): ~50
+  entities and draws instead of ~4k sprites, so culling/sprite-prep/sorting stop scaling with cell
+  count — the cost is that batched terrain does not Y-sort or take scene-layer depth remapping.
+  Measured desktop frame over this world: **5.0ms -> 1.5ms** (289 enemies, 6400x2400px).
+  Enemy AI probes read the grid, not the collider list (`TerrainProbe`); baked tiles are unparented
+  and `CullingExemptComponent` (the streamer owns their lifetime and visibility) — those three
+  together are most of the win, and each was found with `MONODREAMS_PROFILE=1`.
+- **ONE PIXEL SIZE, everywhere.** All art is drawn 1:1 (an 8px terrain tile is 8 world px, a 32px
+  enemy cell is 32) and the camera magnifies everything by `GameplayLayers.CameraZoom` (**3** — the view
+  is 427x240 world px, so sprites read big and you see less of the room), so one art pixel is exactly 3
+  screen pixels — in the world AND in the HUD, where art is drawn at `GameplayLayers.HudPixelScale`
+  to match (the life meter's 8px flame is 24px on the HUD target, the same size as the identical flame
+  lying on the ground; it used to be drawn at 4x while the world ran at 2x). **The two constants move
+  together**; the enemy chase radius is sized against the view too, so it moves with them. Scale is only half
+  of it: sprite positions AND the camera snap to whole world pixels
+  (`SpritePrepSystem(pixelPerfectRendering: true)` + `CameraSyncSystem(pixelSnap: true)`, both opt-in
+  engine flags), because the view transform is `(world - camera) * zoom + centre` — a fractional camera
+  or a sprite mid-arc otherwise renders the same art pixel 1px wide here and 3px there. Verify with a
+  screenshot: every run of a solid art colour must be an EVEN number of pixels.
+- **The bestiary is two hand-drawn kinds** (`EnemyKind`, `Gameplay/EnemySprites.cs`): the **skeleton**
+  walks (patrols, flips at walls and ledges, and walks the player down inside
+  `PlayerTuning.EnemyChaseRadius` — no jump, no flight, so a ledge ends the chase) and the **skull**
+  floats (drifts around its post, homes in, and rides a sine bob that doubles as its anti-wedging
+  nudge). Adding one is a value in `EnemyKind` + a branch in `EnemyBehaviorSystem` + a row in
+  `EnemySpawnSystem.Stats` + a weight in each `BiomeSpec.Enemies` + a palette card in
+  `GameplayLayers.TriggerTypes`. **Facing is a sprite flip**, not a baked mirrored row —
+  `SpriteInfoComponent.FlipHorizontally` was added to the engine's sprite path for it (and for coins).
+  Colliders are the BODY (8x14, the player's width), never the 32px art cell: both creatures wear a
+  blue flame that reaches outside their silhouette and it is FX.
+- **Everything a hit knocks loose is `DebrisSystem`**, which LISTENS rather than being called:
+  `AttackSystem` publishes `EnemyStruck` per connecting blow (coins — `EnemyComponent.CoinsPerHit`, so
+  chipping at something tough pays as you go) and `EnemyDied` per kill; `WorldCycleSystem` publishes
+  the same death with `Rewards: false` when the countdown culls the world, so the floor fills with
+  bodies that paid nothing. A kill also sheds ONE blue life fire, nudged ~8px along the blow. Coins and
+  corpses **have no colliders**: they arc under gravity, find the floor with a tile-grid lookup
+  (`TerrainProbe.TryGroundBelow`), and then stop being physics entirely — a coin swaps its tumble clip
+  for the resting glint and waits to be walked into. Coins **stack on each other** (a resting coin
+  claims an 8px column slot over the surface it landed on; the slot counts occupants and a collected
+  coin gives its place back), and `PlayerTuning.MaxLiveCoins` caps the uncollected change because every
+  piece is still a transform the culling pass walks. **Bodies that have SETTLED can be smashed** by any
+  swing (`AttackSystem.SmashCorpsesIn`, boxed off `EnemySprites.CorpseHitbox` since a corpse has no
+  collider) — purely a toy: it deals nothing and does not count as a hit, and the settled-only gate is
+  what stops each kill's remains evaporating in its own follow-through.
+- **`ParticleBurstSystem` is the cheap FX seam**: publish `ParticleBurst(position, colour)` and get a
+  dozen specks that fan out, fall, fade and vanish in a third of a second. Each speck is a plain sprite
+  over the shared 1x1 white pixel, so a burst batches into draws that were happening anyway — no vertex
+  buffer, no per-frame mesh rebuild, no new draw call. No collision, no gameplay, no RNG (the fan comes
+  from the speck index plus a position salt, so a replayed run looks the same). Smashed bodies throw
+  `EnemySprites.BoneColor`; the rule for a new caller is to pass the colour of whatever came apart.
+- **Web rendering is 1:1 at the virtual resolution.** The canvas backbuffer is fixed at 1280x720
+  (`wwwroot/index.html`, `GAME_WIDTH/HEIGHT` — keep in sync with `GameRoot.VirtualWidth/Height`) and
+  CSS scales it to the window with `image-rendering: pixelated`, whole-number scales preferred. Sizing
+  the backbuffer to the window (the BlazorGL template's default) both resampled fractionally AND
+  ignored `devicePixelRatio`, so a 2x display got a smooth-upscaled soft image. A window at least
+  1280x720 gets an exact integer scale.
 
 ## Build & verify
 
@@ -96,7 +210,14 @@ builds via `MonoGame.Content.Builder.Task` (desktop) and the KNI builder (web, w
 FreeImage/freetype shim). A bitmap font (`Fonts/UAV-OSD-Sans-Mono-72-White`) is bundled and loads at
 runtime. Add assets by dropping them under `Content/` + a `#begin … /build:` block in the `.mgcb`
 (bitmap fonts need the `BitmapFontImporter`, already `/reference:`-d). `MONODREAMS_SCREENSHOT=1` dumps
-frames to the debug dir. Build desktop once before web (the web content build borrows `dotnet-mgcb`
+frames to the debug dir. **`MONODREAMS_PROFILE=1` prints a per-system frame-time table** every 2s
+(`SystemProfiler`, timed at the `GatedSystem` seam every pipeline entry passes through) plus the
+update+draw envelope — the way to find which system is eating a frame, identically on desktop and in
+the browser. On the WEB head the URL's query string IS the environment
+(`?MONODREAMS_PROFILE=1&MONODREAMS_SEED=42`), and the log goes to the browser console; note the tab
+must be FOREGROUND or the browser throttles requestAnimationFrame and the game does not tick at all.
+Log level is Debug on desktop / Info on web (a console.log per line is expensive there) —
+`MONODREAMS_LOG_LEVEL=debug` overrides. Build desktop once before web (the web content build borrows `dotnet-mgcb`
 native libs from the cache). Details: `docs/engine/web-targeting.md` and the two head csprojs.
 
 ## Installed modules

@@ -465,6 +465,31 @@ no source rect uses the raw `Scale`).
 reflects) and "Y-sorted props use the feet-origin convention, factory-applied"
 (`SpriteWorldQuad`'s Size/source/origin inputs).
 
+## Sprite facing is a flip flag, not a second sheet
+
+`SpriteInfoComponent.FlipHorizontally` → `DrawComponent.FlipHorizontally` → `SpriteEffects.FlipHorizontally`
+in `MasterRenderSystem`'s sprite branch. There is exactly one place that chooses `SpriteEffects`, and
+this is the only thing that changes it.
+
+The flip mirrors the pixels INSIDE the destination rect, so `Origin` keeps being measured from the
+source's left edge: art whose body is centred in its cell needs no origin change between facings, and
+art that is not centred needs a per-facing origin (the witch atlas, whose 64px cell holds her
+off-centre, keeps its pre-mirrored row for that reason). Before this existed the only way to face left
+was to bake a mirrored row, which cost a build step and doubled the texture; the hand-drawn enemies and
+the coins are drawn facing one way and flipped.
+
+## Pixel-perfect rendering needs BOTH the sprite snap and the camera snap
+
+`SpritePrepSystem(pixelPerfectRendering: true)` rounds a sprite's world position to whole pixels, and
+`CameraSyncSystem(pixelSnap: true)` rounds the camera's. Either one alone does nothing useful: the view
+transform is `(world - camera) * zoom + virtualCentre`, so a fractional camera puts snapped sprites back
+on fractional screen pixels, and an art pixel that should cover a `zoom`-sized block of screen pixels
+covers one fewer here and one more there.
+
+Both flags default to OFF (the engine preserves sub-pixel motion); a pixel-art game turns both on. The
+test is mechanical: screenshot the game and measure runs of a solid art colour — with a 2x zoom every
+run must be an even number of screen pixels, in the world and in the HUD alike.
+
 ## Y-sort tiebreaker is parent-child bias only
 
 `YSortSystem` uses a minimal epsilon (`1e-6f` in
@@ -766,3 +791,22 @@ Architectural tests for ECS-purity premises (no parallel render systems,
 no game `SpriteBatch` calls, `VisibleComponent` not added outside
 `CullingSystem` on Main-target entities) are the highest-leverage
 candidates here.
+
+## A mesh may be textured; that is how tile grids batch
+
+`DrawComponent` carries either `Vertices` (`VertexPositionColor` — procedural outlines, debug
+overlays) or `TexturedVertices` (`VertexPositionColorTexture`) plus a `Texture`; `MasterRenderSystem`
+picks the branch off `IsTexturedMesh`, flipping `BasicEffect.TextureEnabled` and binding the sprite
+sampler (PointClamp — pixel art must not bleed between sheet cells). Both share `Indices`,
+`PrimitiveType`, `WorldMatrix` and the 16-bit index path, so a textured mesh paints on the Reach
+profile (WebGL) like any other.
+
+**Why:** it is what lets a grid of tiles draw as ONE element instead of one entity-and-quad per cell.
+Measured on the Gmtk2026 generated world (~4k visible cells): `renderMain` 0.87ms → 0.12ms, draw prep
+0.51ms → 0.07ms, because culling, sprite prep, depth sorting and SpriteBatch quad building all stop
+scaling with cell count. This is CORE_TENETS §10's "native tile-layer batching primitive", in the
+minimum form that keeps ONE renderer.
+**Breaks:** setting both vertex arrays (the textured branch wins, silently); expecting a batched mesh
+to Y-sort or take part in scene-layer depth remapping (it has no `SpriteInfoComponent` — it draws at
+the depth baked into it).
+**Tests:** none yet (verified by the run1 desktop profile + a browser render).

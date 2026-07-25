@@ -134,6 +134,13 @@ public class MasterRenderSystem(
         graphicsDevice.SamplerStates[0] = SamplerState.PointClamp;
     }
 
+    // Reused per-frame sort scratch (see the comment in Update): the draw list is rebuilt in place
+    // every frame, so a busy pass allocates NOTHING to sort — it grows to the high-water mark of
+    // visible elements and stays there. Sorting thousands of streamed terrain tiles through LINQ
+    // used to allocate an array, an enumerable chain and a List every frame, per pass.
+    private (Entity entity, int index, DrawComponent dc)[] _sortBuffer = new (Entity, int, DrawComponent)[64];
+    private int _sortCount;
+
     public void Update(GameState state)
     {
         EnsureBasicEffect();
@@ -143,21 +150,44 @@ public class MasterRenderSystem(
 
         var transformMatrix = camera?.GetViewTransformationMatrix() ?? Matrix.Identity;
 
-        // Sort ALL entities by LayerDepth (stable sort preserves order for same depth)
-        var entities = DrawSet.GetEntities().ToArray();
-        var sortedEntities = entities
-            .Select((entity, index) => (entity, index, dc: entity.Get<DrawComponent>()))
-            .Where(x => x.dc.Type != DrawElementType.Mesh || x.dc.HasValidMesh)
-            .OrderBy(x => x.dc.LayerDepth)
-            .ThenBy(x => x.index) // Stable sort
-            .ToList();
+        // Collect this pass's drawable elements into the reused buffer, then sort by LayerDepth with
+        // the ENTITY-SET ORDER as the tiebreaker — identical ordering to the previous
+        // OrderBy(depth).ThenBy(index) (a stable sort of the set order), without the per-frame
+        // allocations. Array.Sort is unstable, so the index is compared explicitly.
+        var entities = DrawSet.GetEntities();
+        if (_sortBuffer.Length < entities.Length)
+            _sortBuffer = new (Entity, int, DrawComponent)[Math.Max(entities.Length, _sortBuffer.Length * 2)];
 
-        if (sortedEntities.Count > 0)
-            RenderInterleaved(sortedEntities, transformMatrix);
+        _sortCount = 0;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var dc = entities[i].Get<DrawComponent>();
+            if (dc.Type == DrawElementType.Mesh && !dc.HasValidMesh) continue;
+            _sortBuffer[_sortCount++] = (entities[i], i, dc);
+        }
+
+        if (_sortCount == 0) return;
+
+        Array.Sort(_sortBuffer, 0, _sortCount, DrawOrderComparer.Instance);
+        RenderInterleaved(_sortBuffer, _sortCount, transformMatrix);
+    }
+
+    /// <summary>Painter's order: shallowest depth first, ties broken by the draw set's own order so
+    /// same-depth elements keep insertion order (what the pre-allocation-free LINQ sort did).</summary>
+    private sealed class DrawOrderComparer : IComparer<(Entity entity, int index, DrawComponent dc)>
+    {
+        public static readonly DrawOrderComparer Instance = new();
+
+        public int Compare((Entity entity, int index, DrawComponent dc) a,
+            (Entity entity, int index, DrawComponent dc) b)
+        {
+            var depth = a.dc.LayerDepth.CompareTo(b.dc.LayerDepth);
+            return depth != 0 ? depth : a.index.CompareTo(b.index);
+        }
     }
 
     private void RenderInterleaved(
-        List<(Entity entity, int index, DrawComponent dc)> sortedEntities,
+        (Entity entity, int index, DrawComponent dc)[] sortedEntities, int count,
         Matrix transformMatrix)
     {
         BatchType currentBatch = BatchType.None;
@@ -166,8 +196,9 @@ public class MasterRenderSystem(
         // every Begin (context switch or flush); used to keep each run below the Reach 16-bit-index budget.
         var batchRun = new SpriteBatchFlush.BatchRun();
 
-        foreach (var (_, _, dc) in sortedEntities)
+        for (var i = 0; i < count; i++)
         {
+            var dc = sortedEntities[i].dc;
             var requiredBatch = GetBatchType(dc.Type);
 
             // Batch type changed - switch context. Sprite and Text both use the SpriteBatch
@@ -228,6 +259,17 @@ public class MasterRenderSystem(
         _basicEffect!.Projection = Projection();
         _basicEffect.World = (dc.WorldMatrix ?? Matrix.Identity) * transformMatrix;
 
+        // A TEXTURED mesh samples a sheet (batched tile chunks); a plain one is vertex-coloured
+        // (procedural outlines, debug overlays). Both go through the same BasicEffect — only the
+        // texture stage and the vertex type differ.
+        var textured = dc.IsTexturedMesh;
+        _basicEffect.TextureEnabled = textured;
+        if (textured)
+        {
+            _basicEffect.Texture = dc.Texture;
+            graphicsDevice.SamplerStates[0] = SpriteSamplerState; // pixel art: no bleeding between cells
+        }
+
         // Prefer 16-bit indices so meshes paint on the Reach profile (WebGL/BlazorGL), which
         // rejects 32-bit indices. Procedural meshes are tiny, so this is the path taken; only a
         // mesh exceeding the 16-bit vertex ceiling falls back to 32-bit indices (HiDef only).
@@ -238,7 +280,17 @@ public class MasterRenderSystem(
         foreach (var pass in _basicEffect.CurrentTechnique.Passes)
         {
             pass.Apply();
-            if (indices16 != null)
+            if (textured)
+            {
+                var vertices = dc.TexturedVertices!;
+                if (indices16 != null)
+                    graphicsDevice.DrawUserIndexedPrimitives(
+                        dc.PrimitiveType, vertices, 0, vertices.Length, indices16, 0, primitiveCount);
+                else
+                    graphicsDevice.DrawUserIndexedPrimitives(
+                        dc.PrimitiveType, vertices, 0, vertices.Length, dc.Indices, 0, primitiveCount);
+            }
+            else if (indices16 != null)
                 graphicsDevice.DrawUserIndexedPrimitives(
                     dc.PrimitiveType, dc.Vertices, 0, dc.Vertices!.Length, indices16, 0, primitiveCount);
             else
@@ -290,7 +342,7 @@ public class MasterRenderSystem(
                     element.Rotation,
                     element.Origin,
                     ComputeSpriteScale(element),
-                    SpriteEffects.None,
+                    element.FlipHorizontally ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
                     element.LayerDepth);
                 break;
 

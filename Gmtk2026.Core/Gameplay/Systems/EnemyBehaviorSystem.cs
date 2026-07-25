@@ -13,33 +13,53 @@ using MonoDreams.State;
 namespace Gmtk2026.Gameplay.Systems;
 
 /// <summary>
-/// The three enemy brains + the boss, in one prototype system (Dead-Cells-simple):
+/// The enemy brains — two of them, both hand-drawn (<c>EnemySprites</c>):
 /// <list type="bullet">
-///   <item><b>Walker</b> — patrols: walks its platform, flipping at walls and ledges (short
-///   forward/down probes against terrain).</item>
-///   <item><b>Flyer</b> — hovers with a bob at home; drifts toward the player in range.</item>
-///   <item><b>Lunger</b> — waits; telegraphed windup (tint), then a fast horizontal lunge,
-///   then recovery.</item>
-///   <item><b>Boss</b> — a heavier leashed lunger guarding the mid-world gate, with a longer,
-///   louder telegraph: an accelerating color flash counts down to the charge.</item>
+///   <item><b>Skeleton</b> — walks. It patrols its platform, flipping at walls and at ledges (short
+///   forward/down probes against terrain), and when the player comes within
+///   <c>PlayerTuning.EnemyChaseRadius</c> it turns around and walks them down. It cannot jump and it
+///   cannot fly, so a ledge or a wall is the end of the chase — which is the whole point of it.</item>
+///   <item><b>Skull</b> — floats. It drifts around its post, homes in on a nearby player, and rides a
+///   sine bob the entire time. The bob is not only decoration: a floating body pressed into a corner by
+///   its own homing is nudged up and down out of it, so a skull never wedges itself and sits there.</item>
 /// </list>
-/// Hurt (set by <c>AttackSystem</c>) staggers any of them briefly. Movement writes Velocity;
-/// terrain collision resolves on the EnemySolid layer like any body.
+/// Hurt (set by <c>AttackSystem</c>) staggers either of them briefly. Movement writes Velocity; terrain
+/// collision resolves on the EnemySolid layer like any body.
+///
+/// <para><b>Facing is a sprite FLIP</b> (<c>SpriteInfoComponent.FlipHorizontally</c>): the art is drawn
+/// facing right, and the renderer mirrors it for left. Nothing is baked twice into a sheet, and dropping
+/// in a newly drawn enemy costs one PNG.</para>
+///
+/// <para><b>Look-ahead probes read the tile grid, not the collider list</b> (<c>TerrainProbe</c>):
+/// with a generated world the old per-probe scan over every collider was ~70k rectangle tests a frame.
+/// A world with no paint grid falls back to that scan.</para>
+///
+/// <para><b>Only the enemies near the player think.</b> A generated world holds ~300 of them; beyond
+/// <c>PlayerTuning.EnemyActivationRadius</c> an enemy is put to sleep — behaviour skipped, velocity
+/// zeroed, collider DISABLED so it drops out of the collision broadphase entirely — and wakes on
+/// approach. It is deliberately not despawned: the entity, its health and its cycle tier stay exactly
+/// as they were, so a wounded enemy you walked away from is still wounded when you come back. That
+/// keeps per-frame AI and collision work proportional to the room you are in rather than to the size
+/// of the world.</para>
 /// </summary>
 public sealed class EnemyBehaviorSystem : ISystem<GameState>
 {
-    private const float LungerWindupSeconds = 0.45f;
-    private const float BossWindupSeconds = 0.85f;
+    /// <summary>The skull's float: radians/second and the vertical speed it adds. Slow and wide enough
+    /// to read as hovering, brisk enough to shake it loose of geometry.</summary>
+    private const float SkullBobRate = 3.1f;
+    private const float SkullBobSpeed = 55f;
 
     private readonly EntitySet _enemies;
     private readonly EntitySet _players;
     private readonly EntitySet _terrain;
     private readonly PlayerTuning _t;
+    private readonly TerrainProbe _probe;
 
     public bool IsEnabled { get; set; } = true;
 
-    public EnemyBehaviorSystem(World world, PlayerTuning tuning)
+    public EnemyBehaviorSystem(World world, PlayerTuning tuning, TerrainProbe probe = null)
     {
+        _probe = probe ?? new TerrainProbe(world);
         _enemies = world.GetEntities()
             .With<EnemyComponent>()
             .With<VelocityComponent>()
@@ -63,11 +83,25 @@ public sealed class EnemyBehaviorSystem : ISystem<GameState>
             break;
         }
 
+        var activationRadiusSquared = _t.EnemyActivationRadius * _t.EnemyActivationRadius;
+
         foreach (var enemy in _enemies.GetEntities())
         {
             var brain = enemy.Get<EnemyComponent>();
             var vel = enemy.Get<VelocityComponent>();
             var pos = enemy.Get<TransformComponent>().Position;
+
+            // Asleep while the player is far away (see the class doc): no thinking, no falling, and
+            // out of the broadphase. State is untouched, so waking is instant and lossless.
+            var awake = playerPos is not { } focus
+                        || Vector2.DistanceSquared(pos, focus) <= activationRadiusSquared;
+            var collider = enemy.Get<BoxColliderComponent>();
+            if (collider.Enabled != awake) collider.Enabled = awake;
+            if (!awake)
+            {
+                vel.Current = Vector2.Zero;
+                continue;
+            }
 
             if (brain.UsesGravity)
                 vel.Current.Y = Math.Min(vel.Current.Y + _t.Gravity * dt, _t.MaxFall);
@@ -83,106 +117,84 @@ public sealed class EnemyBehaviorSystem : ISystem<GameState>
 
             switch (brain.Kind)
             {
-                case EnemyKind.Walker: Walker(enemy, brain, vel, pos); break;
-                case EnemyKind.Flyer: Flyer(brain, vel, pos, playerPos, state.TotalTime); break;
-                case EnemyKind.Lunger: Lunger(brain, vel, pos, playerPos, dt, range: 300, lungeSpeed: 550); break;
-                case EnemyKind.Boss:
-                    Lunger(brain, vel, pos, playerPos, dt, range: 380, lungeSpeed: 585, leash: 430,
-                        windupSeconds: BossWindupSeconds);
-                    break;
+                case EnemyKind.Skull: Skull(brain, vel, pos, playerPos, state.TotalTime); break;
+                default: Skeleton(enemy, brain, vel, pos, playerPos); break;
             }
 
-            var tint = brain.State == EnemyState.Windup
-                ? brain.Kind == EnemyKind.Boss ? BossChargeFlash(brain.StateTimer) : Palette.EnemyWindup
-                : BaseColor(brain.Kind);
-            Tint(enemy, tint);
+            Tint(enemy, BaseColor(enemy, brain));
+            Face(enemy, brain);
         }
     }
 
-    private void Walker(Entity enemy, EnemyComponent brain, VelocityComponent vel, Vector2 pos)
+    /// <summary>
+    /// Walks: patrols, and walks the player down when one is close. Chasing does NOT flip at ledges —
+    /// it commits, walks off, and falls, which is what makes a skeleton something you can lead away
+    /// from a platform rather than a turret that tracks you across a room.
+    /// </summary>
+    private void Skeleton(Entity enemy, EnemyComponent brain, VelocityComponent vel, Vector2 pos,
+        Vector2? playerPos)
     {
         var box = enemy.Get<BoxColliderComponent>();
         var half = box.Size / 2f;
 
-        // Flip at walls (short forward probe) and at ledges (short down probe past the front edge).
-        var front = new Vector2(pos.X + brain.Dir * (half.X + 6), pos.Y);
-        if (TerrainHit(pos, new Vector2(brain.Dir, 0), half.X + 14) ||
-            !TerrainHit(front, new Vector2(0, 1), half.Y + 26))
+        var chasing = playerPos is { } p
+                      && Vector2.DistanceSquared(p, pos) < _t.EnemyChaseRadius * _t.EnemyChaseRadius;
+        if (chasing)
         {
-            brain.Dir = -brain.Dir;
+            brain.Dir = playerPos!.Value.X >= pos.X ? 1 : -1;
+        }
+        else
+        {
+            // Flip at walls (short forward probe) and at ledges (short down probe past the front edge).
+            var front = new Vector2(pos.X + brain.Dir * (half.X + 6), pos.Y);
+            if (TerrainHit(pos, new Vector2(brain.Dir, 0), half.X + 14) ||
+                !TerrainHit(front, new Vector2(0, 1), half.Y + 26))
+            {
+                brain.Dir = -brain.Dir;
+            }
         }
 
         vel.Current.X = brain.Dir * brain.MoveSpeed;
         brain.State = EnemyState.Move;
     }
 
-    private void Flyer(EnemyComponent brain, VelocityComponent vel, Vector2 pos, Vector2? playerPos, float time)
+    /// <summary>
+    /// Floats: drifts around its post, homes in on a nearby player, and bobs throughout. The bob is a
+    /// VELOCITY rather than an offset on the target, so it keeps working while homing — a skull shoved
+    /// into a corner is lifted out of it instead of grinding there.
+    /// </summary>
+    private void Skull(EnemyComponent brain, VelocityComponent vel, Vector2 pos, Vector2? playerPos,
+        float time)
     {
-        var bobbedHome = brain.Home + new Vector2(0, MathF.Sin(time * 2.1f) * 18f);
-        var chasing = playerPos is { } p && Vector2.Distance(p, pos) < 420;
-        var target = chasing ? playerPos!.Value : bobbedHome;
+        var chasing = playerPos is { } p
+                      && Vector2.DistanceSquared(p, pos) < _t.EnemyChaseRadius * _t.EnemyChaseRadius;
+        var target = chasing ? playerPos!.Value : brain.Home;
 
         var to = target - pos;
         var dist = to.Length();
         vel.Current = dist < 6f
             ? Vector2.Zero
-            : to / dist * (chasing ? brain.MoveSpeed : brain.MoveSpeed * 0.55f);
+            : to / dist * (chasing ? brain.MoveSpeed : brain.MoveSpeed * 0.5f);
+
+        // A floater has no patrol heading to face with, so its FACING comes from where it is actually
+        // going. Without this it kept whatever Dir it spawned with and faced a fixed direction for its
+        // whole life — which is the "skull is facing backwards" bug, since half of them spawn with -1.
+        if (MathF.Abs(vel.Current.X) > 1f) brain.Dir = vel.Current.X >= 0 ? 1 : -1;
+
+        vel.Current.Y += MathF.Sin(time * SkullBobRate + brain.Phase) * SkullBobSpeed;
         brain.State = EnemyState.Move;
-    }
-
-    private void Lunger(EnemyComponent brain, VelocityComponent vel, Vector2 pos, Vector2? playerPos,
-        float dt, float range, float lungeSpeed, float leash = 0, float windupSeconds = LungerWindupSeconds)
-    {
-        switch (brain.State)
-        {
-            case EnemyState.Windup:
-                brain.StateTimer -= dt;
-                vel.Current.X = 0;
-                if (brain.StateTimer <= 0)
-                {
-                    brain.State = EnemyState.Lunge;
-                    brain.StateTimer = 0.38f;
-                }
-                break;
-
-            case EnemyState.Lunge:
-                brain.StateTimer -= dt;
-                vel.Current.X = brain.Dir * lungeSpeed;
-                if (brain.StateTimer <= 0)
-                {
-                    brain.State = EnemyState.Recover;
-                    brain.StateTimer = 0.7f;
-                }
-                break;
-
-            case EnemyState.Recover:
-                brain.StateTimer -= dt;
-                vel.Current.X = MoveToward(vel.Current.X, 0, 1600 * dt);
-                if (brain.StateTimer <= 0) brain.State = EnemyState.Idle;
-                break;
-
-            default: // Idle
-                vel.Current.X = 0;
-                // A leashed boss strolls back to its arena post.
-                if (leash > 0 && MathF.Abs(pos.X - brain.Home.X) > leash)
-                    vel.Current.X = MathF.Sign(brain.Home.X - pos.X) * brain.MoveSpeed;
-                if (playerPos is { } p &&
-                    MathF.Abs(p.X - pos.X) < range && MathF.Abs(p.Y - pos.Y) < 140)
-                {
-                    brain.Dir = MathF.Sign(p.X - pos.X) >= 0 ? 1 : -1;
-                    brain.State = EnemyState.Windup;
-                    brain.StateTimer = windupSeconds;
-                }
-                break;
-        }
     }
 
     /// <summary>Whether TERRAIN lies within <paramref name="maxT"/> along <paramref name="dir"/>
     /// from <paramref name="from"/>. Terrain = PASSIVE colliders on the EnemySolid layer — the
-    /// passive check excludes enemy bodies (they carry EnemySolid too; without it a walker sees
+    /// passive check excludes enemy bodies (they carry EnemySolid too; without it a skeleton sees
     /// ITSELF as a wall and flips every frame, freezing in place).</summary>
     private bool TerrainHit(Vector2 from, Vector2 dir, float maxT)
     {
+        // Painted terrain answers from the GRID — O(1) per sample instead of a scan over every
+        // collider in the world (see TerrainProbe: that scan was the game's most expensive system).
+        if (_probe.HasGrid) return _probe.RayHits(from, dir, maxT);
+
         foreach (var e in _terrain.GetEntities())
         {
             var box = e.Get<BoxColliderComponent>();
@@ -193,17 +205,6 @@ public sealed class EnemyBehaviorSystem : ISystem<GameState>
         return false;
     }
 
-    /// <summary>The boss's charge telegraph: a windup↔body color flash that speeds up as the
-    /// lunge approaches. The flash phase is the integral of a linearly rising frequency (3→14 Hz
-    /// over the windup), so the blink accelerates smoothly into a buzz right before launch.</summary>
-    private static Color BossChargeFlash(float stateTimer)
-    {
-        const float startHz = 3f, endHz = 14f;
-        var t = MathHelper.Clamp(BossWindupSeconds - stateTimer, 0, BossWindupSeconds);
-        var phase = startHz * t + (endHz - startHz) * t * t / (2f * BossWindupSeconds);
-        return (int)(phase * 2) % 2 == 0 ? Palette.EnemyWindup : Palette.Boss;
-    }
-
     private static void Tint(Entity enemy, Color color)
     {
         if (!enemy.Has<SpriteInfoComponent>()) return;
@@ -211,13 +212,26 @@ public sealed class EnemyBehaviorSystem : ISystem<GameState>
         sprite.Color = color;
     }
 
-    private static Color BaseColor(EnemyKind kind) => kind switch
+    /// <summary>Faces a skinned enemy by MIRRORING it: the art is drawn facing right, so left is the
+    /// same frames flipped (the animator owns the frame; this owns the direction). Quad fallbacks have
+    /// no facing.</summary>
+    private static void Face(Entity enemy, EnemyComponent brain)
     {
-        EnemyKind.Walker => Palette.Walker,
-        EnemyKind.Flyer => Palette.Flyer,
-        EnemyKind.Lunger => Palette.Lunger,
-        _ => Palette.Boss,
-    };
+        if (!enemy.Has<SpriteInfoComponent>()) return;
+        ref var sprite = ref enemy.Get<SpriteInfoComponent>();
+        if (sprite.AssetKey == null) return;
+        sprite.FlipHorizontally = brain.Dir < 0;
+    }
+
+    /// <summary>Skinned enemies render on the TIER tint (White at tier 0, hotter each cycle
+    /// survived — the sprite carries identity, the tint carries danger); the quad fallback keeps
+    /// the legacy per-kind palette colors.</summary>
+    private static Color BaseColor(Entity enemy, EnemyComponent brain)
+    {
+        if (enemy.Has<SpriteInfoComponent>() && enemy.Get<SpriteInfoComponent>().AssetKey != null)
+            return Palette.EnemyTier(brain.Tier);
+        return brain.Kind == EnemyKind.Skull ? Palette.QuadSkull : Palette.QuadSkeleton;
+    }
 
     private static float MoveToward(float value, float target, float maxDelta) =>
         value + MathHelper.Clamp(target - value, -maxDelta, maxDelta);

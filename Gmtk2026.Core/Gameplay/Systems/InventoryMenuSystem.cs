@@ -108,8 +108,8 @@ public sealed class InventoryMenuSystem : ISystem<GameState>
             loadout.Carried.RemoveAt(i);
             loadout.Recompute();
             SpawnDroppedItem(player, item, state);
-            _status.Show($"DROPPED {item.Name} — SPEED {loadout.SpeedFactor:P0}");
-            Logger.Info($"Dropped {item.Name} [{item.Tier}] — power x{loadout.DamageMultiplier:0.00}, speed {loadout.SpeedFactor:P0}.");
+            _status.Show($"DROPPED {item.Name} — POWER x{loadout.DamageMultiplier:0.00}");
+            Logger.Info($"Dropped {item.Name} [{item.Tier}] — power x{loadout.DamageMultiplier:0.00}.");
             break;
         }
 
@@ -141,10 +141,16 @@ public sealed class InventoryMenuSystem : ISystem<GameState>
         var loadout = player.Get<PlayerLoadoutComponent>();
         var health = player.Get<HealthComponent>();
 
+        // Life reads in FIRES here too (the meter's own unit), so the frozen-time screen and the
+        // top-left row never disagree.
+        var perFire = MathF.Max(1f, _t.LifePointsPerFire);
+        var fires = (int)MathF.Round(health.Current / perFire);
+        var maxFires = (int)MathF.Round(health.Max / perFire);
+
         var sb = new StringBuilder();
         sb.Append("== INVENTORY — TIME FROZEN ==  (TAB RESUMES)\n\n");
-        sb.Append($"HP {health.Current:0}/{health.Max:0}    COINS {loadout.Coins}\n");
-        sb.Append($"POWER x{loadout.DamageMultiplier:0.00}    SPEED {loadout.SpeedFactor:P0}\n\n");
+        sb.Append($"LIFE {fires}/{maxFires} FIRES    COINS {loadout.Coins}\n");
+        sb.Append($"POWER x{loadout.DamageMultiplier:0.00}\n\n");
 
         if (loadout.Carried.Count == 0)
         {

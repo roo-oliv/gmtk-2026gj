@@ -47,6 +47,11 @@ public sealed class GatedSystem : ISystem<GameState>
     /// </summary>
     public bool IsEnabled { get; set; } = true;
 
+    /// <summary>The pipeline name this gate reports under when profiling is on
+    /// (<c>SystemProfiler</c>); the registrar sets it from the entry's hierarchical name. Null =
+    /// unnamed (never profiled).</summary>
+    public string? ProfileName { get; set; }
+
     public GatedSystem(ISystem<GameState> child, EditTimeBehavior policy)
     {
         _child = child;
@@ -59,7 +64,17 @@ public sealed class GatedSystem : ISystem<GameState>
         if (!ShouldRun(_policy, state.RunMode)) return;
         // The child honors its own IsEnabled internally (per the ISystem contract), so we
         // forward unconditionally once the gate + policy admit this frame.
+        if (!MonoDreams.Debug.SystemProfiler.Enabled || ProfileName == null)
+        {
+            _child.Update(state);
+            return;
+        }
+
+        // Profiling on: time the child at this seam (see SystemProfiler for why here).
+        var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
         _child.Update(state);
+        MonoDreams.Debug.SystemProfiler.Record(
+            ProfileName, global::System.Diagnostics.Stopwatch.GetTimestamp() - start);
     }
 
     /// <summary>

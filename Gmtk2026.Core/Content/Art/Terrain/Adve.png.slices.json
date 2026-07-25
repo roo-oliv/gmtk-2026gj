@@ -1,0 +1,22 @@
+{
+  "regions": [
+    { "name": "sprig-a", "x": 8, "y": 0, "w": 8, "h": 8 },
+    { "name": "sprig-b", "x": 16, "y": 0, "w": 8, "h": 8 },
+    { "name": "pebbles", "x": 32, "y": 0, "w": 8, "h": 8 },
+    { "name": "mushroom-red", "x": 40, "y": 0, "w": 8, "h": 8 },
+    { "name": "fence", "x": 72, "y": 0, "w": 32, "h": 8 },
+    { "name": "flower-white", "x": 24, "y": 56, "w": 8, "h": 8 },
+    { "name": "candy-cane", "x": 16, "y": 112, "w": 8, "h": 8 },
+    { "name": "pine-tree", "x": 24, "y": 112, "w": 8, "h": 8 },
+    { "name": "beam", "x": 136, "y": 16, "w": 40, "h": 16 },
+    { "name": "rope-fall", "x": 168, "y": 32, "w": 8, "h": 24 },
+    { "name": "lava-fall", "x": 184, "y": 24, "w": 8, "h": 40 },
+    { "name": "pot", "x": 168, "y": 64, "w": 8, "h": 8 },
+    { "name": "coin", "x": 176, "y": 64, "w": 8, "h": 8 },
+    { "name": "ladder", "x": 136, "y": 96, "w": 8, "h": 24 },
+    { "name": "shackle", "x": 144, "y": 96, "w": 8, "h": 8 },
+    { "name": "torch", "x": 152, "y": 96, "w": 8, "h": 8 },
+    { "name": "sign", "x": 160, "y": 96, "w": 8, "h": 8 },
+    { "name": "debris", "x": 152, "y": 104, "w": 24, "h": 16 }
+  ]
+}

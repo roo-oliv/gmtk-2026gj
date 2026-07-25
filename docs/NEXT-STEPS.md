@@ -7,6 +7,53 @@ file records what was done and what remains.
 
 ## Status: ROGUELIKE WORLD-RUN prototype (GMTK 2026 "COUNT DOWN") — current build
 
+**The world is assembled from STOCKED LAYOUTS and its level design is machine-checked**
+(2026-07-25, second pass). `Gameplay/Generation/` stitches an 880x320-cell (7040x2560px) multi-biome
+world out of 8 hand-authored `RoomTemplate`s (ASCII at 4 cells/char; two of them span 2 slots) over a
+spanning tree + loops, with Z-shaped vertical corridors that dogleg through the bedrock band between
+two rooms. Two checks run every generate and are the reason the layouts hold up:
+
+* `JumpReachability` — simulates the real controller arc and BFSes standable cells, so "reachable" means
+  the player's jump can do it, not that a flood fill connected it.
+* `LevelDesignRules` — named placement rules over cells (`squeeze` / `aisle` / `headroom` / `thin` /
+  `perch`) with limits in player units. Reachability cannot see a pair of platforms with a 1-cell slit
+  between them (a cell nobody can stand in is not a cell it wants); this can, and it also catches the
+  thin-slab look as geometry rather than leaving it to the eye.
+
+All 8 layouts report clean on both. Assembled worlds report 0-6 rule-breaking cells out of ~240k and
+0-4 unreachable rooms out of 25-30 (~95% reachable, exit always reachable); every slab the generator
+paints is rule-checked before it goes down, and a `Cleanup` pass tidies what corridor cuts leave.
+Decoration is contextual (fringes under overhangs by rock flavor, floor props and wall torches by
+biome, water/lava falls into the pool below them, pools as recessed basins in the floor row).
+`MONODREAMS_WORLD_MAP=1` dumps a text map of a seed.
+
+**Known gap:** the 1-4 rooms a seed still strands are corner rooms whose forced repair chimney does not
+take. The generator relocates the exit into reachable space and logs the deficiency loudly, so a run is
+always completable; the fix is to make `ForceConnect` verify its own passage rather than trusting the
+cut. The scratchpad harness (`gencheck`, 4 source files + a Logger shim, ~1s to build) is how all of
+this was measured — worth rebuilding if the generator is touched again. Scale is paid for by STREAMING — tile
+sprites bake per 16-cell chunk around the camera, enemies sleep beyond
+`PlayerTuning.EnemyActivationRadius`, and `MasterRenderSystem` no longer allocates to sort — so
+per-frame cost tracks the view, not the world (289 enemies, solid 60fps desktop; runs in Chrome).
+`MONODREAMS_SCENE=<id>` still boots and edits the authored `proto` arena. Two engine defects fell out
+of it and are fixed: overlapping bodies now DEPENETRATE (a swept solve from inside a collider was
+teleporting the player out of the world), and `file:` art keys fall back to the MGCB content key, which
+is what makes art render in a browser at all.
+
+**Then it was profiled** (`MONODREAMS_PROFILE=1`, per-system timing at the gate seam): the frame went
+**5.0ms -> 2.4ms** on desktop by deleting work the ECS was doing for nothing. In order of cost: enemy
+look-ahead probes scanned EVERY collider in the world (~70k rect tests/frame -> grid cell lookups,
+1.52ms -> 0.21ms); `HierarchySystem` ran five passes/frame over every ChildOf entity and every baked
+tile was one (1.42ms -> 0.23ms by baking tiles unparented, in world space); `CullingSystem`
+bounds-tested thousands of streamed tiles the streamer already keeps inside the view
+(`CullingExemptComponent`, 0.38ms -> 0.09ms); the ~300-enemy collider debug overlay cost ~0.4ms plus
+~300 dynamic draw calls (now off by default). Web-specific: every log line went to `console.log`
+TWICE and Debug level was on, so a world bake emitted hundreds of expensive console calls. **Next
+lever** (unmeasured in-browser, ~1.4ms of the remaining 2.4ms desktop): terrain is still one sprite
+ENTITY per cell — batching a chunk into one textured mesh would remove the per-tile spritePrep, sort
+and SpriteBatch quad work. That needs the engine's mesh path to carry a texture
+(`VertexPositionColorTexture`), which is CORE_TENETS §10's "native tile-layer batching primitive".
+
 The design pivoted (2026-07-23) to a roguelike world run: RoR2-style progression, Dead Cells/HK
 combat, one hand-built open world for now. `Screens/GameplayScreen.cs` runs the loop:
 
@@ -16,12 +63,23 @@ combat, one hand-built open world for now. `Screens/GameplayScreen.cs` runs the 
 - **Combat** (`AttackSystem`): HK-style short sword — J/C/X/click slashes facing/up, airborne
   down-slash POGOES on hit (PogoSpeed −580: the bounce round-trip must BEAT SwordCooldown or
   pogos can't chain); every connect RECOILS the player opposite the slash (side hits own vx
-  briefly via `AttackRecoilTimer` — jumps stay free; up hits push down) and sheds LIFE BLOBS
-  (`HealBlobSystem`): 2 per hit, drifting ~40px along the attacker→enemy vector, then floating
-  (no gravity, gentle bob); touch to heal +2 each — at full HP they're left floating, and they
-  evaporate on reset. Damage = base × the loadout's power multiplier. Enemies knock back,
-  stagger, and pay a bounty on death. **Touch damage** (`EnemyContactSystem`): HP loss + knockback
-  + invuln window; HP 0 → run over. Thorns cost HP and rewind to the last safe ground.
+  briefly via `AttackRecoilTimer` — jumps stay free; up hits push down) and EXTRACTS LIFE FIRES
+  (`LifeFireSystem`): every 2nd connecting hit prises ONE red fire (one point) out of the enemy —
+  the meter's own 8x8 flame — drifting ~40px along the attacker→enemy vector, then floating (no
+  gravity, gentle bob); touch to burn it back into the meter — at full life they're left floating,
+  and they go out on reset. Damage = base × the loadout's power multiplier. Enemies knock back,
+  stagger, and pay a bounty on death. **Touch damage** (`EnemyContactSystem`): life loss +
+  knockback + invuln window; empty → run over. Thorns cost 1 whole life and rewind to the last
+  safe ground.
+- **Life is FIRES, on a 10-point pool** (`LifeHudSystem` + `FireSprites`, art in
+  `Content/Art/HUD/`): 1 point = one red fire, 2 = one blue fire, and the player starts on FIVE
+  BLUE FIRES lined up top-left (no numbers — a slot down to its last point turns red, a spent slot
+  stays a dim ash ghost so the row's width still reads as the whole pool). Every player-facing
+  number is therefore a small whole count of fires: weakest touch 1 (walker/flyer/hopper), dripper
+  and thorns 2, lunger 3; the cycle step ROUNDS (1 → 2 → 4 → 9) so the meter never has to draw a
+  fraction. Enemy pools are on the same scale against `SwordDamage 1.2` — walker 3, flyer 2,
+  lunger 4.5, hopper 2.5, dripper 1.5 points, i.e. 2-4 hits each. The HUD row Freezes in Edit
+  (HUD-target sprites; `HudPreviewSystem` only re-projects screen-space TEXT).
 - **Enemies** (`EnemyBehaviorSystem` + `EnemySpawnSystem`, spawn points scene-authored via
   `gmtk.EnemySpawn`): WALKER (patrols, flips at walls/ledges — probes must only hit PASSIVE
   colliders or a walker sees itself as a wall and freezes), FLYER (hover + chase in range),

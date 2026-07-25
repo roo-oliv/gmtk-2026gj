@@ -6,30 +6,41 @@ namespace Gmtk2026.Gameplay;
 /// Every feel constant of the character and the world loop in one place — tweak here, rebuild,
 /// replay.
 ///
-/// <para>Current direction: <b>roguelike world run.</b> You start Meat-Boy fast and every carried
-/// item slows you down (see <c>Items.SpeedFactor</c> — the loadout's factor multiplies
-/// <see cref="MaxRun"/>). Combat is a Hollow-Knight-style short sword (facing slash, up-slash,
-/// airborne down-slash with a pogo bounce). One world, a 2-minute clock, kill-currency, tiered
-/// chests, a boss gate at the world's center, the exit at the far edge.</para>
+/// <para>Current direction: <b>the cycle arena.</b> One bounded arena, no left-to-right run.
+/// Carried items only ever make you stronger — there is no carry-weight speed tax.
+/// Combat is a Hollow-Knight-style short sword (facing slash, up-slash,
+/// airborne down-slash with a pogo bounce) over a deliberately heavy, floaty jump. The clock runs
+/// <see cref="CycleSeconds"/> down; at zero half the enemies die and the survivors scale by
+/// <see cref="CyclePowerStep"/>, over and over, until one is left.</para>
+///
+/// <para><b>Health is counted in FIRES</b> (see <c>FireSprites</c>): six blue fires, one unit each,
+/// drawn as a row top-left. No halves — a hit takes whole fires, which is what makes the meter
+/// readable at a glance and the numbers trivial to reason about: the weakest enemy takes one fire,
+/// a skull takes two. Keep every damage and heal integral; a fraction would be a fire the meter
+/// cannot draw.</para>
 /// </summary>
 public sealed class PlayerTuning
 {
-    // Body (visual quad vs slightly-forgiving collider box).
-    public Vector2 PlayerSize = new(26, 36);
-    public Vector2 ColliderSize = new(24, 34);
+    // Body. The visual is the 32px witch sprite (WitchSprites); the collider is deliberately
+    // small and forgiving — leg-to-leg wide, feet-to-hat-lace tall, measured off the idle frame.
+    public Vector2 ColliderSize = new(8, 18);
 
     // Run (item-free baseline is FAST; the loadout's speed factor scales MaxRun only).
-    public float MaxRun = 360f;          // px/s at zero items
+    public float MaxRun = 144f;          // px/s at zero items
     public float RunAccel = 3800f;       // px/s²
     public float RunDecel = 2800f;       // px/s² toward 0 with no input
     public float TurnMult = 1.7f;        // accel multiplier when reversing
     public float AirMult = 0.85f;        // accel multiplier while airborne
 
     // Gravity & jumping (tight, Meat-Boy-adjacent).
-    public float Gravity = 3400f;
-    public float MaxFall = 820f;
-    public float JumpSpeed = -420f;      // vy at takeoff (held during VarJumpTime)
-    public float VarJumpTime = 0.20f;    // s of sustain while jump held
+    public float Gravity = 1950f;
+    public float MaxFall = 530f;
+    // HEAVY + FLOATY (Hollow-Knight-ish): the same full-hold apex (~84px — deliberately just over
+    // the DOWN-SLASH hitbox height, SlashSize.X = 74px, so a pogo always clears what the slash
+    // below her reaches) reached with a gentler gravity, so the arc hangs. Airtime 0.78s vs the
+    // 0.57s of the old snappier tuning.
+    public float JumpSpeed = -285f;      // vy at takeoff (held during VarJumpTime)
+    public float VarJumpTime = 0.21f;    // s of sustain while jump held
     public float JumpCutFactor = 0.45f;
     public float HalfGravThreshold = 130f;
     public float CoyoteTime = 0.10f;
@@ -42,10 +53,43 @@ public sealed class PlayerTuning
     public float WallCoyote = 0.10f;
 
     // Sword (Hollow-Knight-style short slash; damage scales with the loadout's power).
-    public float SwordDamage = 12f;
+    // Enemy health is on the same scale, so the hit COUNTS are what this really sets
+    // (skeleton 3, skull 2).
+    public float SwordDamage = 1.2f;
+    // Just over the swing's own length, so a re-press cannot cut the visual short — but no longer,
+    // because a cooldown is dead time and the pogo bounce round-trip must still beat it for pogos to
+    // chain.
     public float SwordCooldown = 0.32f;
-    public Vector2 SlashSize = new(74, 54);   // horizontal slash box (rotated for up/down)
-    public float SlashOffset = 48f;           // hitbox center distance from the player
+    public Vector2 SlashSize = new(74, 54);   // vertical slash box (up/down swings, no art yet)
+    public float SlashOffset = 48f;           // vertical hitbox center distance from the player
+    // The forward swing timeline: windup → crescent (the DAMAGING window) → trail (cosmetic).
+    //
+    // A PLAYER attack's startup is a responsiveness budget, not a telegraph: Hollow Knight's nail and
+    // Dead Cells' fast weapons start in ~3 frames, and anything past ~5 reads as input lag. 0.20s (12
+    // frames!) was enemy-telegraph territory — an ENEMY's windup is the thing that SHOULD be
+    // readable. 3 frames of windup keeps a hint of anticipation without costing response.
+    public float AttackWindupSeconds = 0.05f;   // 3 frames — anticipation, not a telegraph
+    public float AttackCrescentSeconds = 0.10f; // 6 frames — the hitbox is live for exactly this
+    public float AttackTrailSeconds = 0.12f;    // follow-through: VISUAL ONLY, deals no damage
+    // The forward slash box matches the DRAWN crescent, measured off the art rather than guessed:
+    // witch_attack_forward_sfx.png frame 1 spans x21..76 and y27..63 in a 96px cell whose anchor
+    // (her legs / the collider centre) is x16, feet row 35 — so relative to the collider centre the
+    // crescent covers +5..+60 across and -28..+8 up. The box runs from the collider's front edge
+    // (+4, so point-blank enemies still get clipped) to the crescent's reach.
+    //
+    // The rework roughly doubled that reach (+46 -> +60), which was the point: the up/down swings
+    // reach ~75px (SlashOffset 48 + half of SlashSize.Y), and a forward swing that stopped at 46 was
+    // the odd one out.
+    public Vector2 ForwardSlashSize = new(56, 36);
+    public Vector2 ForwardSlashCenter = new(32, -10);
+    public bool ShowAttackHitbox = false;     // debug: outline the swing's hitbox while it's live
+    // debug_colliders: outline the player / enemy / hazard colliders at all times, blinking WHITE
+    // for a moment on every registered contact (drives ColliderDebugSystem — see GameplayScreen).
+    // OFF by default now that the world holds ~300 enemies: the overlay builds one dynamic line mesh
+    // per outlined collider EVERY frame, which is ~300 individual draw calls plus ~600 array
+    // allocations — 0.4ms on desktop and far worse in a browser, where each dynamic draw call is
+    // expensive. Flip it (and ShowAttackHitbox) back on when debugging contacts.
+    public bool DebugColliders = false;
     public float PogoSpeed = -580f;           // bounce on a connecting airborne down-slash — big
                                               // enough that the bounce round-trip (~0.34s) beats
                                               // SwordCooldown, so pogos CHAIN
@@ -55,24 +99,53 @@ public sealed class PlayerTuning
     public float HitRecoilDown = 190f;        // player pushed down by a connecting up-slash
     public float HitRecoilLockSeconds = 0.1f; // input can't fight the recoil while > 0 (jumps can)
 
-    // Heal blobs (every connecting slash sheds a couple from the enemy; touch to heal).
-    public int HealBlobsPerHit = 2;
-    public float HealBlobHeal = 2f;           // HP per blob
-    public float HealBlobSpeed = 220f;        // initial drift along attacker→enemy, decaying to a float
-    public float HealBlobDecel = 600f;        // px/s² drift decay (≈40px of travel, ~0.37s)
-    public float HealBlobPickupRadius = 40f;
+    // Life fires drop ON DEATH: kill an enemy and it leaves one blue fire behind (the same 8x8 flame
+    // the meter draws), drifting out for you to walk into. Killing is the only way to heal, so a fight
+    // you finish pays and a fight you flee does not.
+    public float LifeFireHeal = 1f;           // fires restored per pickup
+    // The fire nudges clear of the body and stops: distance = speed² / (2·decel), so 98²/1200 ≈ 8px.
+    // A pickup that sails across the room reads as loot; one that settles where the thing died reads as
+    // the life leaving it.
+    public float LifeFireDriftSpeed = 98f;    // along the blow's direction (away from whoever struck)
+    public float LifeFireDriftDecel = 600f;   // px/s² drift decay (≈8px of travel, ~0.16s)
+    public float LifeFirePickupRadius = 40f;
 
-    // Getting hit.
-    public float PlayerMaxHealth = 100f;
+    // COINS and BODIES — everything a hit knocks loose (DebrisSystem). Both arc off with the momentum of
+    // the blow and land on the first surface under them, then stop being physics entirely: no collider
+    // while they fall (a tile-grid probe finds the floor) and nothing at all once they rest.
+    public float DebrisGravity = 1500f;       // a shade lighter than the player's, so the arc reads
+    public float DebrisMaxAirSeconds = 5f;    // fell down a pit with no floor: remove it
+    public float CoinTossSpeedX = 90f;        // sideways throw, along the hit
+    public float CoinTossSpeedY = 215f;       // the pop upward that makes it an arc (~15px of rise)
+    public float CorpseTossSpeedX = 60f;      // a body carries less than the change does
+    public float CorpseTossSpeedY = 120f;
+    public float CoinPickupRadius = 22f;      // walk near it, in the air or on the ground
+    public int MaxLiveCoins = 400;            // uncollected change is still transforms to walk
+
+    // Getting hit. Damage is a whole number of FIRES: one per touch from either enemy — so the
+    // pool is six mistakes, or three bad ones.
+    public float PlayerMaxHealth = 6f;        // six blue fires
+    public float LifePointsPerFire = 1f;      // one fire per unit — no half states
     public float HurtInvulnSeconds = 1.0f;
     public float HurtLockSeconds = 0.22f;     // input can't fight the knockback while > 0
     public float HurtKnockbackX = 320f;
     public float HurtKnockbackY = -220f;
-    public float ThornDamage = 15f;           // thorns also rewind to the last safe ground
+    public float ThornDamage = 1f;            // one fire; thorns also rewind to the last safe ground
+
+    // Enemies. The world holds ~300 spawn points, so only the ones near the player simulate
+    // (EnemyBehaviorSystem sleeps the rest, colliders included). Comfortably beyond the view's
+    // half-diagonal (~245px at zoom 3), so nothing ever wakes up on screen.
+    public float EnemyActivationRadius = 900f;
+
+    /// <summary>How close the player has to be for an enemy to come after them. Inside the VIEW (at
+    /// zoom 3 that is 427x240 world px, so a 213px half-width), because a chase that starts off screen
+    /// is not a threat the player can read — it is an ambush.</summary>
+    public float EnemyChaseRadius = 200f;
 
     // The world loop.
-    public float WorldSeconds = 120f;         // the per-world countdown (2:00 prototype)
+    public float CycleSeconds = 100f;         // one countdown cycle (displayed in whole seconds)
     public float TimerUrgentBelow = 20f;      // HUD timer turns red
+    public float CyclePowerStep = 2.2f;       // survivors' damage + HP multiplier per cycle
     public float InteractRadius = 70f;        // chest opening reach
     public float ItemPickupRadius = 44f;      // walking over a dropped item
     public float ItemDropPickupDelay = 1.5f;  // a just-dropped item can't be instantly regrabbed

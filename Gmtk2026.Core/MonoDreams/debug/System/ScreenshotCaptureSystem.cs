@@ -98,11 +98,18 @@ public sealed class ScreenshotCaptureSystem : ISystem<GameState>, IDisposable
         return frame.nonBlank;
     }
 
+    /// <summary>Optional filename annotation (e.g. camera position/zoom) — evaluated per capture
+    /// and embedded in the name, so an agent reading the shots can map pixels to world space
+    /// without reverse-engineering the view. Keep the returned string filename-safe.</summary>
+    public Func<string>? AnnotateFilename { get; set; }
+
     private string MakeFilename(float gameTime)
     {
         var counter = _counter++;
         var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
-        return $"screenshot_{counter:D6}_gt{gameTime:F2}_{timestamp}.png";
+        var annotation = AnnotateFilename?.Invoke();
+        var suffix = string.IsNullOrEmpty(annotation) ? "" : $"_{annotation}";
+        return $"screenshot_{counter:D6}_gt{gameTime:F2}{suffix}_{timestamp}.png";
     }
 
     /// <summary>

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using DefaultEcs;
 using Microsoft.Xna.Framework;
 
 namespace Gmtk2026.Gameplay.Component;
@@ -34,4 +36,23 @@ public sealed class PlayerStateComponent
     public float HurtLockTimer;   // knockback owns velocity while > 0
     public float InvulnTimer;
     public Vector2 LastSafePosition;
+
+    // The active forward swing (owned by AttackSystem): windup → crescent → trail on this clock,
+    // direction locked at the press — the detached effect and the live hitbox never flip with a
+    // mid-swing turn, Hollow-Knight-style. Each enemy is damaged once per swing.
+    public float SwingTimer;   // counts down from the swing's total seconds; <= 0 = no swing
+    public int SwingDir;       // ±1, locked at the press
+    public bool SwingRecoiled; // the once-per-swing connect recoil has fired
+    /// <summary>Where the damaging window's hitbox sits, sampled ONCE when the crescent starts (the
+    /// swing lands where it was aimed instead of trailing the player — see <c>AttackSystem</c>).</summary>
+    public Microsoft.Xna.Framework.Vector2 SwingAnchor;
+    public bool SwingAnchored;
+    public readonly HashSet<Entity> SwingHits = [];
+
+    // Animation bookkeeping (owned by PlayerAnimationSystem).
+    public float TakeoffAnimSeconds; // brief launch frame right after leaving the ground upward
+    public float LandAnimSeconds;    // brief touchdown frame right after landing
+    public bool AnimWasGrounded = true;
+    public int AnimClip = -1;        // last applied WitchSprites clip (-1 = none yet)
+    public int AnimFacing;           // facing the clip was written for
 }

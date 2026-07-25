@@ -40,7 +40,7 @@ public static class GameComponentSerializers
 
     private sealed class EnemySpawnDto
     {
-        [JsonPropertyName("kind")] public string Kind { get; set; } = "walker";
+        [JsonPropertyName("kind")] public string Kind { get; set; } = "skeleton";
     }
 
     private static JsonElement WriteEnemySpawn(Entity e) =>
