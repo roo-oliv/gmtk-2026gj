@@ -22,6 +22,12 @@ public sealed class GameInputs
     public readonly InputAction Reset = new();
     public readonly InputAction TimerToggle = new();
 
+    /// <summary>HELD to burn flames into hearts (<c>FlameHealSystem</c>). Read with
+    /// <c>Pressed()</c>, never <c>JustPressed()</c> — the whole interaction is the hold. H and Z both drive
+    /// this ONE action: the heal's movement/attack locks all read <c>HealFeedback.Consuming</c>, so an
+    /// alternate binding belongs in <c>GameInputSystem</c>'s OR and never as a second action.</summary>
+    public readonly InputAction Heal = new();
+
     // The pause menu: one action per PAGE rather than one "open menu" action, because every page has
     // its own key and pressing it goes straight there — opening if closed, switching if open on
     // another page, closing if already on that page. MenuClose (Esc) only ever closes.
@@ -29,6 +35,10 @@ public sealed class GameInputs
     public readonly InputAction Inventory = new();
     public readonly InputAction MenuControls = new();
     public readonly InputAction MenuClose = new();
+
+    /// <summary>ENTER — "yes" in a confirmation. Its own action rather than reusing Interact, because a
+    /// dialog that answers itself to the same key that opens chests is a dialog you dismiss by accident.</summary>
+    public readonly InputAction Confirm = new();
 
     /// <summary>Step between menu tabs with the arrow keys. Separate from <see cref="Left"/>/
     /// <see cref="Right"/> (which are A/D *and* the arrows) so tab stepping is the ARROWS only, and

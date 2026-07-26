@@ -20,12 +20,16 @@ namespace Gmtk2026.Gameplay.Systems;
 /// owned by whoever owns their data — <c>MapViewSystem</c> draws the map, <c>InventoryMenuSystem</c>
 /// the loadout — each showing itself only while its tab is the active one.
 ///
-/// <para><b>Every page has its own key</b> (M/P/Esc map, I inventory, H controls), so the menu is never
+/// <para><b>Every page has its own key</b> (M/P/Esc map, I inventory, K controls), so the menu is never
 /// somewhere you arrive and then navigate. One key does all three jobs by context: open if closed,
 /// switch if open on another page, close if already on that page. Esc always closes. Once open, the
 /// arrow keys step between tabs and a click selects one. <b>Tab is deliberately NOT bound</b> — it is a
 /// browser shortcut that moves focus out of the canvas, so on the web build it would eject the player
 /// from the game.</para>
+///
+/// <para><b>The strip leads with CLOSE, not with a tab.</b> Esc is the fast way out and the button says so,
+/// but a menu that can only be dismissed by a key is a trap for anyone playing with the mouse — and the way
+/// out belongs at the start of the strip in its own colour, so it is never mistaken for a fourth page.</para>
 ///
 /// <para><b>Runs OUTSIDE the pause gate, because it IS the pause</b> — a gated menu could never
 /// reopen the world it stopped. The keys are read through <see cref="GameInputs"/> like any action, so
@@ -59,6 +63,17 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
     /// characters, which overflowed a narrower tab and collided with the next one's text.</summary>
     private const int TabWidth = 250;
 
+    /// <summary>Gap between the strip's buttons, and the inset of a button's label from its left edge.</summary>
+    private const int TabGap = 6;
+    private const int LabelPad = 14;
+
+    /// <summary>Left edge of the strip: the CLOSE button first, then the tabs.</summary>
+    private const int StripLeft = PanelLeft + 12;
+
+    /// <summary>The close button says its key as well as its verb, exactly like every tab does — the strip
+    /// is the one place the menu's whole keyboard surface is on show.</summary>
+    private const string CloseLabel = "CLOSE [ESC]";
+
     /// <summary>Body text scale shared by the pages, so no page is a different size from its neighbours.
     /// Sized against the panel width — see <see cref="ControlsBody"/>.</summary>
     public const float BodyTextScale = GameplayLayers.MenuTextScale;
@@ -81,7 +96,7 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
     [
         (MenuTab.Map, "MAP", "M"),
         (MenuTab.Inventory, "INVENTORY", "I"),
-        (MenuTab.Controls, "CONTROLS", "H"),
+        (MenuTab.Controls, "CONTROLS", "K"),
     ];
 
     private readonly GameInputs _inputs;
@@ -94,6 +109,10 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
     private readonly Entity _controlsText;
     private readonly List<Entity> _controlsPage = [];
     private readonly List<(MenuTab Tab, Entity Quad, Entity Label)> _tabs = [];
+    private readonly Entity _close;
+    private readonly Entity _closeLabel;
+    private readonly Rectangle _closeHitbox;
+    private bool _closeHovered;
 
     public bool IsEnabled { get; set; } = true;
 
@@ -111,14 +130,27 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
             new Rectangle(PanelLeft, PanelTop, PanelRight - PanelLeft, PanelBottom - PanelTop),
             Palette.MenuPanel, PanelDepth);
 
+        // CLOSE sits at the FAR LEFT, ahead of the tabs: it is the way OUT of the menu, not a fourth place
+        // inside it, and the pale red separates it from the strip's blue-grey tabs so the two never read as
+        // one row of equivalent choices. Its width is MEASURED rather than picked — the tabs are laid out
+        // after it, so a label that outgrew a guessed constant would silently slide under the first tab.
+        var closeWidth = (int)MathF.Ceiling(font.MeasureString(CloseLabel).Width * BodyTextScale)
+                         + LabelPad * 2;
+        _closeHitbox = new Rectangle(StripLeft, PanelTop + 8, closeWidth, TabStripHeight - 8);
+        _close = Quad(world, "MenuClose", _closeHitbox, Palette.MenuCloseButton, TabDepth);
+        _closeLabel = Text(world, "MenuCloseLabel",
+            new Vector2(StripLeft + LabelPad, PanelTop + 20), CloseLabel, Palette.MenuTabLabelActive,
+            BodyTextScale, TabLabelDepth, font);
+
+        var tabsLeft = StripLeft + closeWidth + TabGap;
         for (var i = 0; i < Tabs.Length; i++)
         {
             var (tab, label, keys) = Tabs[i];
-            var x = PanelLeft + 12 + i * (TabWidth + 6);
+            var x = tabsLeft + i * (TabWidth + TabGap);
             var bounds = new Rectangle(x, PanelTop + 8, TabWidth, TabStripHeight - 8);
             _tabHitboxes.Add(bounds);   // the same rect the quad draws — a click cannot miss what it sees
             var quad = Quad(world, "MenuTab", bounds, Palette.MenuTabIdle, TabDepth);
-            var text = Text(world, "MenuTabLabel", new Vector2(x + 14, PanelTop + 20),
+            var text = Text(world, "MenuTabLabel", new Vector2(x + LabelPad, PanelTop + 20),
                 $"{label} [{keys}]", Palette.MenuTabLabelIdle, BodyTextScale, TabLabelDepth, font);
             _tabs.Add((tab, quad, text));
         }
@@ -135,9 +167,26 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
             Column(r => r.Keys), Palette.MenuTabLabelActive, BodyTextScale, PageDepth, font));
         _controlsPage.Add(Text(world, "MenuControlsNotes", new Vector2(BodyLeft + NoteColumnX, BodyTop),
             Column(r => r.Note), Palette.HintText, BodyTextScale, PageDepth, font));
+
+        // The premise, wrapped to the width the TABLE occupies rather than to the panel's: the page then
+        // reads as one column of text instead of a narrow list with a full-width paragraph slung under it,
+        // and 1100px lines of 16px type are a scan rather than a read. Measured, never counted — the face
+        // is proportional (see ControlRows), which is exactly why Lore.Wrap takes a measuring function.
+        var paragraphWidth = 0f;
+        foreach (var (action, keys, note) in ControlRows)
+        {
+            paragraphWidth = MathF.Max(paragraphWidth, Measure(action));
+            paragraphWidth = MathF.Max(paragraphWidth, KeysColumnX + Measure(keys));
+            paragraphWidth = MathF.Max(paragraphWidth, NoteColumnX + Measure(note));
+        }
+        paragraphWidth = MathF.Min(paragraphWidth, BodyRight - BodyLeft);
+
         _controlsPage.Add(Text(world, "MenuControlsFooter",
-            new Vector2(BodyLeft, BodyTop + FooterOffsetY), ControlsFooter, Palette.HintText,
-            BodyTextScale, PageDepth, font));
+            new Vector2(BodyLeft, BodyTop + FooterOffsetY(font)),
+            string.Join("\n", Lore.Wrap(Lore.CountdownSpell, Measure, paragraphWidth)),
+            Palette.MenuText, BodyTextScale, PageDepth, font));
+
+        float Measure(string text) => font.MeasureString(text).Width * BodyTextScale;
     }
 
     public void Update(GameState state)
@@ -153,6 +202,12 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
         var open = _pause.MenuOpen;
         Tint(_dim, open ? Palette.MenuDim : Color.Transparent);
         Tint(_panel, open ? Palette.MenuPanel : Color.Transparent);
+
+        Tint(_close, open
+            ? (_closeHovered ? Palette.MenuCloseButtonHover : Palette.MenuCloseButton)
+            : Color.Transparent);
+        ref var closeText = ref _closeLabel.Get<DynamicTextComponent>();
+        closeText.Color = open ? Palette.MenuTabLabelActive : Color.Transparent;
 
         foreach (var (tab, quad, label) in _tabs)
         {
@@ -176,9 +231,11 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
     }
 
     /// <summary>Per-entity colours for the Controls page, in the order they were created: action names
-    /// bright, keys brighter, notes and footer dim.</summary>
+    /// bright, keys brighter, the notes column dim. The premise paragraph is body-bright rather than a hint
+    /// — six lines of dim grey is a paragraph nobody reads, and it is the one thing on the page a first-time
+    /// player has not already worked out.</summary>
     private static readonly Color[] ControlsPageColors =
-        [Palette.MenuText, Palette.MenuTabLabelActive, Palette.HintText, Palette.HintText];
+        [Palette.MenuText, Palette.MenuTabLabelActive, Palette.HintText, Palette.MenuText];
 
     /// <summary>
     /// Runs down a chest's unlock ceremony and then hands over to the menu. This system owns it because it
@@ -214,12 +271,17 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
         else if (_inputs.Inventory.JustPressed()) Toggle(MenuTab.Inventory);
         else if (_inputs.MenuControls.JustPressed()) Toggle(MenuTab.Controls);
 
-        if (!_pause.MenuOpen) { _previousMouseButton = Mouse.GetState().LeftButton; return; }
+        if (!_pause.MenuOpen)
+        {
+            _previousMouseButton = Mouse.GetState().LeftButton;
+            _closeHovered = false;   // or the button comes back lit the next time the menu opens
+            return;
+        }
 
         if (_inputs.MenuNext.JustPressed()) Step(1);
         else if (_inputs.MenuPrev.JustPressed()) Step(-1);
 
-        HandleTabClick();
+        HandleMouse();
     }
 
     /// <summary>Steps to the next/previous tab, CLAMPED rather than wrapped: with three tabs on a strip,
@@ -233,26 +295,36 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
     }
 
     /// <summary>
-    /// Click a tab to select it. The mouse is read DIRECTLY here rather than through the cursor module:
-    /// gameplay has no cursor pipeline (only the editor overlay provides one), and menu-only input is
-    /// deliberately outside the replayable action surface, exactly like the 1–9 drop keys.
+    /// The strip's pointer: hover on CLOSE, and a click to close or to select a tab. The mouse is read
+    /// DIRECTLY here rather than through the cursor module: gameplay has no cursor pipeline (only the editor
+    /// overlay provides one), and menu-only input is deliberately outside the replayable action surface,
+    /// exactly like the 1–9 drop keys.
     ///
     /// <para>Raw mouse coordinates are LOGICAL window points while the viewport works in device pixels,
     /// so they are scaled by <c>DevicePixelRatio</c> first — the same correction
     /// <c>CursorInputSystem</c> applies. Without it every click lands at half position on a Retina
     /// display.</para>
+    ///
+    /// <para>Clicking CLOSE goes through the same <see cref="Close"/> as Escape, so the button cannot drift
+    /// from the key it advertises. It does not fight the shell's Esc handling either — that runs first, off
+    /// the keyboard, and by the time this sees the click the menu is either open (so the button is there to
+    /// be hit) or already shut (so this is never reached).</para>
     /// </summary>
-    private void HandleTabClick()
+    private void HandleMouse()
     {
         var mouse = Mouse.GetState();
         var clicked = mouse.LeftButton == ButtonState.Pressed && _previousMouseButton == ButtonState.Released;
         _previousMouseButton = mouse.LeftButton;
-        if (!clicked) return;
 
         var screen = new Vector2(mouse.X, mouse.Y) * _viewport.DevicePixelRatio;
-        if (_viewport.ScaleMouseToVirtualCoordinates(screen) is not { } hud) return;
+        if (_viewport.ScaleMouseToVirtualCoordinates(screen) is not { } hud) { _closeHovered = false; return; }
 
         var point = new Point((int)hud.X, (int)hud.Y);
+        _closeHovered = _closeHitbox.Contains(point);
+        if (!clicked) return;
+
+        if (_closeHovered) { Close(); return; }
+
         for (var i = 0; i < _tabHitboxes.Count; i++)
         {
             if (!_tabHitboxes[i].Contains(point)) continue;
@@ -297,14 +369,15 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
         ("JUMP", "SPACE", "HOLD IT FOR HEIGHT"),
         ("ATTACK", "J", "OR LEFT CLICK"),
         ("OPEN A CHEST", "E", "STAND ON IT"),
+        ("HEAL A HEART", "HOLD H / Z", "BURNS 4 FLAMES"),
         ("", "", ""),
         ("MAP", "M / P / ESC", ""),
         ("INVENTORY", "I", "1-9 DROPS AN ITEM"),
-        ("CONTROLS", "H", ""),
+        ("CONTROLS", "K", ""),
         ("CLOSE THE MENU", "ESC", ""),
         ("SWITCH TABS", "< >", "OR CLICK A TAB"),
         ("", "", ""),
-        ("RESTART THE RUN", "R", ""),
+        ("RESTART THE RUN", "R", "ASKS FIRST"),
         ("PAUSE THE CLOCK", "T", "DEBUG"),
     ];
 
@@ -313,15 +386,26 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
     private const int KeysColumnX = 250;
     private const int NoteColumnX = 440;
 
-    /// <summary>Below the table: 13 rows of the 8px face at scale 2, line-spaced 1.3.</summary>
-    private const int FooterOffsetY = 300;
+    /// <summary>Leading multiplier shared by every menu text entity — the number <see cref="Text"/> sets and
+    /// the one the paragraph's offset has to do its arithmetic in, so it lives in ONE place.</summary>
+    private const float BodyLineSpacing = 1.3f;
 
-    private const string ControlsFooter =
-        """
-        THE COUNTDOWN IS THE RUN. AT ZERO THE WORLD CULLS ITSELF,
-        AND EVERYTHING IT KILLS THEN PAYS NOTHING —
-        SO SPEND THE TIME, DO NOT SAVE IT.
-        """;
+    /// <summary>
+    /// Where the paragraph starts, DERIVED from the table instead of guessed.
+    ///
+    /// <para>This used to be a hard-coded 300 whose comment said "13 rows" — and the table has since grown
+    /// to 15. The engine advances a line by <c>Font.LineHeight * Scale * LineSpacing</c>
+    /// (<c>MasterRenderSystem</c>'s text path), i.e. 8 * 2 * 1.3 = 20.8px here, so 15 rows are 312px tall and
+    /// the paragraph was landing 12px INSIDE the last one. Nothing was centred; the constant had simply gone
+    /// stale, and it would go stale again the next time somebody adds a control. Computing it from
+    /// <see cref="ControlRows"/> makes adding a row free, and the gap is expressed as blank LINES so it
+    /// stays proportional to the type rather than to a pixel count.</para>
+    /// </summary>
+    private static int FooterOffsetY(BitmapFont font)
+    {
+        var lineAdvance = font.LineHeight * BodyTextScale * BodyLineSpacing;
+        return (int)MathF.Ceiling((ControlRows.Length + 1.5f) * lineAdvance);
+    }
 
     /// <summary>
     /// A flat coloured rectangle on the HUD, with its geometry baked at ABSOLUTE HUD coordinates.
@@ -359,7 +443,7 @@ public sealed class MenuOverlaySystem : ISystem<GameState>
             Font = font,
             Color = color,
             Scale = scale,
-            LineSpacing = 1.3f,
+            LineSpacing = BodyLineSpacing,
             IsRevealed = true,
             VisibleCharacterCount = int.MaxValue,
         });

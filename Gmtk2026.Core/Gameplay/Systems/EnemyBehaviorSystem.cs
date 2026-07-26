@@ -53,12 +53,15 @@ public sealed class EnemyBehaviorSystem : ISystem<GameState>
     private readonly EntitySet _players;
     private readonly EntitySet _terrain;
     private readonly PlayerTuning _t;
+    private readonly TutorialGate _gate;
     private readonly TerrainProbe _probe;
 
     public bool IsEnabled { get; set; } = true;
 
-    public EnemyBehaviorSystem(World world, PlayerTuning tuning, TerrainProbe probe = null)
+    public EnemyBehaviorSystem(World world, PlayerTuning tuning, TerrainProbe probe = null,
+        TutorialGate gate = null)
     {
+        _gate = gate ?? new TutorialGate();
         _probe = probe ?? new TerrainProbe(world);
         _enemies = world.GetEntities()
             .With<EnemyComponent>()
@@ -82,6 +85,10 @@ public sealed class EnemyBehaviorSystem : ISystem<GameState>
             playerPos = player.Get<TransformComponent>().Position;
             break;
         }
+
+        // Nothing wakes up while the tutorial holds the run: she is learning to attack on a skull that does
+        // not fight back, and an enemy walking in from the world would be a different lesson entirely.
+        if (_gate.Holding) return;
 
         var activationRadiusSquared = _t.EnemyActivationRadius * _t.EnemyActivationRadius;
 

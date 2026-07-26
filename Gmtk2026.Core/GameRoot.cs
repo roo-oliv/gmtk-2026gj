@@ -111,11 +111,28 @@ public class GameRoot : Game
     {
         var debugDir = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_DEBUG_DIR")
             ?? PlatformServices.Current.CombinePath(PlatformServices.Current.BaseDirectory, "debug");
-        // Log level: DEBUG on desktop (a file sink is cheap, and the replay harness greps Debug
-        // lines), INFO in a browser (every line becomes a console.log, which is expensive enough that
-        // a world bake's few hundred Debug lines are a visible hitch). MONODREAMS_LOG_LEVEL overrides.
+        // Log level. In a DEBUG build: DEBUG on desktop (a file sink is cheap, and the replay harness
+        // greps Debug lines), INFO in a browser (every line becomes a console.log, expensive enough
+        // that a world bake's few hundred Debug lines are a visible hitch). In a RELEASE build —
+        // the configuration that ships to itch — WARNING on both heads: a player has no use for the
+        // running commentary, and at Warning the interpolated-message handlers in Logger discard a
+        // routine line without formatting it at all, so the ~390 call sites cost a compare each.
+        // Warnings and errors still go through, because a broken install reports itself that way.
+        // MONODREAMS_LOG_LEVEL overrides in BOTH configurations — a shipped build is still
+        // debuggable by env var, which is how a player-reported bug gets a log.
         var levelName = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_LOG_LEVEL");
-#if MONODREAMS_WEB
+
+        // MONODREAMS_PROFILE=1 turns on per-system frame timing (SystemProfiler) — the way to find
+        // out which system is eating the frame, identically on desktop and in the browser (where the
+        // log reaches the dev console). Read BEFORE the level is settled because the profiler's whole
+        // output is Info lines: a Release build defaulting to Warning would run the instrumentation
+        // and swallow the table, and the configuration you most want to profile is the one that ships.
+        MonoDreams.Debug.SystemProfiler.Enabled =
+            PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_PROFILE") == "1";
+
+#if !DEBUG
+        var defaultLevel = MonoDreams.Debug.SystemProfiler.Enabled ? LogLevel.Info : LogLevel.Warning;
+#elif MONODREAMS_WEB
         var defaultLevel = LogLevel.Info;
 #else
         var defaultLevel = LogLevel.Debug;
@@ -131,11 +148,6 @@ public class GameRoot : Game
         Logger.Initialize(debugDir, level);
         Logger.Info($"Gmtk2026 starting (log level {level}).");
 
-        // MONODREAMS_PROFILE=1 turns on per-system frame timing (SystemProfiler) — the way to find
-        // out which system is eating the frame, identically on desktop and in the browser (where the
-        // log reaches the dev console).
-        MonoDreams.Debug.SystemProfiler.Enabled =
-            PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_PROFILE") == "1";
         if (MonoDreams.Debug.SystemProfiler.Enabled)
             Logger.Info("[perf] per-system profiling ON (MONODREAMS_PROFILE=1).");
 

@@ -8,8 +8,6 @@ public enum RunResetReason
     Death,
     /// <summary>Manual reset (R).</summary>
     Manual,
-    /// <summary>The goal was reached (reset after the celebration beat).</summary>
-    Cleared,
 }
 
 /// <summary>Requests a full run reset — everything resets each run: player back at spawn, petals

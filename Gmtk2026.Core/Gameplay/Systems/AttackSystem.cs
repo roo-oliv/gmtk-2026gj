@@ -91,6 +91,7 @@ public sealed class AttackSystem : ISystem<GameState>
     /// <summary>debug_colliders hook: blink a collider white when an ATTACK lands on it (floor and
     /// wall contacts deliberately don't, or the overlay would strobe constantly).</summary>
     private readonly Action<Entity> _flashCollider;
+    private readonly EntitySet _boss;
     private readonly EntitySet _corpses;
     private readonly List<Entity> _kills = [];
     private readonly List<Entity> _smashed = [];
@@ -101,6 +102,17 @@ public sealed class AttackSystem : ISystem<GameState>
     private float _hitboxTimer;
 
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>Crit rolls. Seeded from MONODREAMS_SEED like the chest deal, so a pinned seed still gives a
+    /// reproducible run — crit is the first gameplay randomness in combat and it must not break that.</summary>
+    private readonly Random _rng = MakeRng();
+
+    private static Random MakeRng()
+    {
+        var env = MonoDreams.Platform.PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SEED");
+        // Offset the seed so crits do not walk in lockstep with the chest deal drawn from the same number.
+        return int.TryParse(env, out var seed) ? new Random(seed * 31 + 7) : new Random();
+    }
 
     public AttackSystem(World world, GameInputs inputs, PlayerTuning tuning, Texture2D pixel,
         Action<Entity> flashCollider = null, Texture2D fxSheet = null, Texture2D upFxSheet = null,
@@ -119,6 +131,13 @@ public sealed class AttackSystem : ISystem<GameState>
         _enemies = world.GetEntities()
             .With<EnemyComponent>()
             .With<HealthComponent>()
+            .With<TransformComponent>()
+            .With<BoxColliderComponent>()
+            .AsSet();
+        // The Necromancer is hit by the same swing but is NOT in _enemies: he carries no EnemyComponent,
+        // precisely so nothing that loops over the bestiary has to special-case him.
+        _boss = world.GetEntities()
+            .With<NecromancerComponent>()
             .With<TransformComponent>()
             .With<BoxColliderComponent>()
             .AsSet();
@@ -145,7 +164,10 @@ public sealed class AttackSystem : ISystem<GameState>
             var s = player.Get<PlayerStateComponent>();
             s.AttackCooldownTimer = Math.Max(0, s.AttackCooldownTimer - dt);
 
-            if (_inputs.Attack.JustPressed() && s.AttackCooldownTimer <= 0)
+            // Healing owns the body: no swinging out of a heal. H takes precedence (PlayerControlSystem
+            // blocks running and jumping for the same reason).
+            if (_inputs.Attack.JustPressed() && s.AttackCooldownTimer <= 0
+                && s.HealFeedback != HealFeedback.Consuming)
                 BeginSwing(player, s, state);
 
             UpdateSwing(player, s, dt);
@@ -154,7 +176,9 @@ public sealed class AttackSystem : ISystem<GameState>
 
     private void BeginSwing(Entity player, PlayerStateComponent s, GameState state)
     {
-        s.AttackCooldownTimer = _t.SwordCooldown;
+        // Attack-speed items divide the cooldown (PlayerLoadoutComponent.AttackSpeedMultiplier).
+        s.AttackCooldownTimer = _t.SwordCooldown
+            / MathF.Max(0.05f, player.Get<PlayerLoadoutComponent>().AttackSpeedMultiplier);
         // The whiff is its own sound: hearing only hits makes a miss feel like the game dropped the input.
         _world.Publish(new AttackSwung(player.Get<TransformComponent>().Position));
 
@@ -328,6 +352,12 @@ public sealed class AttackSystem : ISystem<GameState>
         var pos = player.Get<TransformComponent>().Position;
         var loadout = player.Get<PlayerLoadoutComponent>();
         var damage = _t.SwordDamage * loadout.DamageMultiplier;
+
+        // CRIT is rolled ONCE PER SWING, not per enemy: a swing that clips three things should crit on all
+        // three or none, or a wide slash would quietly become a per-target lottery worth more than its
+        // chance says. The roll happens where the damage is computed so the spark and the number agree.
+        var crit = loadout.CritChance > 0f && _rng.NextDouble() < loadout.CritChance;
+        if (crit) damage *= loadout.CritDamage;
         var anyHit = false;
 
         foreach (var enemy in _enemies.GetEntities())
@@ -345,7 +375,7 @@ public sealed class AttackSystem : ISystem<GameState>
 
             var brain = enemy.Get<EnemyComponent>();
             // EVERY connecting blow shakes coins loose, kill or not.
-            _world.Publish(new EnemyStruck(enemy.Get<TransformComponent>().Position, dir, brain.CoinsPerHit));
+            _world.Publish(new EnemyStruck(enemy.Get<TransformComponent>().Position, dir, brain.CoinsPerHit, crit));
             SparkAt(hitbox, rect, dir);
             brain.State = EnemyState.Hurt;
             brain.StateTimer = 0.22f;
@@ -359,6 +389,7 @@ public sealed class AttackSystem : ISystem<GameState>
             if (health.Current <= 0) _kills.Add(enemy);
         }
 
+        DamageBossIn(hitbox, dir, damage, alreadyHit, ref anyHit);
         SmashCorpsesIn(hitbox);
 
         foreach (var kill in _kills)
@@ -409,6 +440,37 @@ public sealed class AttackSystem : ISystem<GameState>
     /// costs nothing, deals nothing, and is not counted as a hit — so smashing bones cannot trigger the
     /// player's recoil or stand in for connecting with something alive.
     /// </summary>
+    /// <summary>
+    /// The same swing, landing on the Necromancer.
+    ///
+    /// <para>Separate from the bestiary loop because what a hit on him DOES is different: he pays no coins
+    /// per blow and leaves no body, he is never knocked back (he holds his ground for the whole fight, which
+    /// is what makes his flame patterns readable), and the thing a hit really buys is resetting the
+    /// regeneration clock. So he gets the spark and the collider flash — the feedback that says "that
+    /// connected" — and a message, and nothing else.</para>
+    ///
+    /// <para>He respects <paramref name="alreadyHit"/> for the same reason enemies do: one hit per swing,
+    /// or the trail's damaging window would tick him several times on its way past.</para>
+    /// </summary>
+    private void DamageBossIn(CollisionRect hitbox, Vector2 dir, float damage, ISet<Entity> alreadyHit,
+        ref bool anyHit)
+    {
+        foreach (var boss in _boss.GetEntities())
+        {
+            if (boss.Get<NecromancerComponent>().Defeated) continue;
+            if (alreadyHit != null && alreadyHit.Contains(boss)) continue;
+            var rect = SATCollision.BoxWorldRect(
+                boss.Get<BoxColliderComponent>(), boss.Get<TransformComponent>());
+            if (!hitbox.Intersects(rect)) continue;
+
+            anyHit = true;
+            alreadyHit?.Add(boss);
+            _flashCollider?.Invoke(boss);
+            SparkAt(hitbox, rect, dir);
+            _world.Publish(new NecromancerStruck(boss.Get<TransformComponent>().Position, damage));
+        }
+    }
+
     private void SmashCorpsesIn(CollisionRect hitbox)
     {
         foreach (var corpse in _corpses.GetEntities())

@@ -52,7 +52,7 @@ public sealed class EnemyComponent(EnemyKind kind)
     public float Phase;
 
     /// <summary>How many countdown cycles this enemy has SURVIVED (0 = the low-level spawn). Each
-    /// cycle multiplies its damage and health by <c>PlayerTuning.CyclePowerStep</c>; the tier also
+    /// cycle multiplies its damage and health by <c>WorldCycleSystem.PowerStep</c>; the tier also
     /// drives its tint so a hardened survivor reads at a glance.</summary>
     public int Tier;
 }

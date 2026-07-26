@@ -36,5 +36,8 @@
     <PackageReference Include="nkast.Xna.Framework.Input" Version="4.2.9001" />
     <PackageReference Include="KNI.Extended" Version="6.0.0" />
     <PackageReference Include="nkast.Xna.Framework.Audio" Version="4.2.9001" />
+    <!-- Media: IMusicPlayer/AmbientMusicSystem live in Core, so Core needs the Song type on web too;
+         head package refs do not flow into this project's compile. -->
+    <PackageReference Include="nkast.Xna.Framework.Media" Version="4.2.9001" />
   </ItemGroup>
 </Project>

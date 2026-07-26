@@ -37,7 +37,12 @@ public sealed class PlayerContactSystem : ISystem<GameState>
 
     private void On(in CollisionMessage message)
     {
-        if (message.Layer == CollisionLayers.Solid) _messages.Add(message);
+        // ONE-WAY landings count as ground, or she cannot jump off a plate she is standing on: without this
+        // nothing sets Grounded, coyote time expires, and the platform becomes flypaper. The test is shared
+        // with the resolver (OneWayRules) precisely so the two cannot disagree about what a landing is.
+        if (message.Layer == CollisionLayers.Solid
+            || (message.Layer == CollisionLayers.OneWay && OneWayRules.LandingFromAbove(message)))
+            _messages.Add(message);
     }
 
     public void Update(GameState state)

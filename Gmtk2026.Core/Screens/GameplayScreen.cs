@@ -84,6 +84,16 @@ public sealed class GameplayScreen : IGameScreen
     /// <summary>Where HUD widgets are, for the things that aim at them (a collected coin flies to the
     /// counter's icon, which moves as the number gains digits).</summary>
     private readonly HudAnchors _hudAnchors = new();
+
+    /// <summary>Whether the player is still in the tutorial — read by the clock, the enemies and the HUD.</summary>
+    private readonly TutorialGate _tutorialGate = new();
+
+    /// <summary>Which world the run is in, and what that costs — the ladder the Necromancer gates.</summary>
+    private readonly WorldProgress _progress = new();
+
+    /// <summary>Where the Necromancer is and whether the fight is on: one answer for the lifebar, the
+    /// battle music and the camera, so the three can never disagree about it.</summary>
+    private readonly BossState _bossState = new();
     private readonly StatusLine _status = new();
     private readonly BitmapFont _font;
     private readonly BitmapFont _boldFont;   // emphasis at the SAME pixel size — see GameplayLayers.FontKey
@@ -102,7 +112,16 @@ public sealed class GameplayScreen : IGameScreen
     private readonly Texture2D _skullDead;
     private readonly Texture2D _coinFalling;
     private readonly Texture2D _coinIdle;
-    private readonly Texture2D _blueFire;     // the life meter AND the fires enemies shed on death
+    private readonly Texture2D? _skullIcon;
+    private readonly Texture2D? _necroIdle;
+    private readonly Texture2D? _necroCast;
+    private readonly Texture2D? _purpleFire;
+    private readonly Texture2D? _whiteFlame;
+    private readonly Texture2D _blueFire;     // the flame row AND the fires enemies shed on death
+    private readonly Texture2D _healFxSheet;  // green sparkles at her feet while she heals
+    private readonly Texture2D _redFire;      // a SPENT flame slot (no longer a dimmed blue ghost)
+    private readonly Texture2D _greenFire;    // a flame burned toward a heart that is not finished yet
+    private readonly Texture2D _heart;        // the HP row
     /// <summary>The shared `file:`/content key resolver. Held as a field because systems built in the
     /// pipeline methods (ChestSystem skins a chest per dealt tier) need it after the ctor has returned.</summary>
     private readonly Func<string, Texture2D> _resolveTexture;
@@ -160,14 +179,23 @@ public sealed class GameplayScreen : IGameScreen
         _upSlashFxSheet = resolveTexture(WitchSprites.UpAttackFxKey);
         _downAttackSheet = resolveTexture(WitchSprites.DownAttackKey);
         _downSlashFxSheet = resolveTexture(WitchSprites.DownAttackFxKey);
+        _healFxSheet = resolveTexture(WitchSprites.HealFxKey);
         _adveSheet = resolveTexture(AdveSprites.SheetKey);
         _blueFire = resolveTexture(FireSprites.BlueKey);
+        _redFire = resolveTexture(FireSprites.RedKey);
+        _greenFire = resolveTexture(FireSprites.GreenKey);
+        _heart = resolveTexture(HeartSprites.Key);
         _skeleton = resolveTexture(EnemySprites.SkeletonKey);
         _skull = resolveTexture(EnemySprites.SkullKey);
         _skeletonDead = resolveTexture(EnemySprites.SkeletonDeadKey);
         _skullDead = resolveTexture(EnemySprites.SkullDeadKey);
         _coinFalling = resolveTexture(CoinSprites.FallingKey);
         _coinIdle = resolveTexture(CoinSprites.IdleKey);
+        _skullIcon = resolveTexture(SkullIconSprites.Key);
+        _necroIdle = resolveTexture(NecromancerSprites.IdleKey);
+        _necroCast = resolveTexture(NecromancerSprites.CastKey);
+        _purpleFire = resolveTexture(BossFireSprites.PurpleKey);
+        _whiteFlame = resolveTexture(BossFireSprites.WhiteKey);
 
         // Detection must be constructed before the collider entities exist (its component-added
         // subscription auto-tags them) — Load() runs after this constructor, so we're safe.
@@ -198,6 +226,11 @@ public sealed class GameplayScreen : IGameScreen
             ["inventory"] = _inputs.Inventory,
             ["controls"] = _inputs.MenuControls,
             ["close"] = _inputs.MenuClose,
+            // HEAL and CONFIRM, for the same reason: holding H is now a whole mechanic (flames burn, hearts
+            // come back, the tutorial's gate opens) and answering a dialog is now how a run is restarted.
+            // An action missing from this map is an action no screenshot can ever check.
+            ["heal"] = _inputs.Heal,
+            ["confirm"] = _inputs.Confirm,
         }, game);
         var inputSystem = new GameInputSystem(_inputs) { SkipHardwareRead = replay != null };
 
@@ -289,7 +322,7 @@ public sealed class GameplayScreen : IGameScreen
         // The world itself is GENERATED, not loaded (a roguelike gets a new layout per run) — the
         // generator stands exactly where the scene reader would, and re-bakes the grid it hands over.
         _worldGen = new WorldGenSystem(_world, _worldSpec, _pixel, tileBake.Bake, debugDir,
-            decorSheet: _adveSheet);
+            decorSheet: _adveSheet, gate: _tutorialGate);
 
         UpdateSystem = BuildUpdatePipeline(inputSystem, replay, sceneReader, tileBake, detection, runner, resolveTexture);
         DrawSystem = BuildDrawPipeline(spriteBatch, graphicsDevice, camera, debugDir);
@@ -347,11 +380,30 @@ public sealed class GameplayScreen : IGameScreen
         // is listening to and the game is silently mute — the message is fire-and-forget, so nothing
         // anywhere reports the omission. ContentAudioPlayer degrades to a no-op on a machine with no audio
         // hardware (headless CI), so registering it is safe everywhere.
-        p.Add("audio", new AudioSystem(_world, new ContentAudioPlayer(_content)),
-            EditTimeBehavior.RunNormally);
+        // WARMED at load time: a SoundEffect decodes to PCM on first request, and Play runs mid-frame, so
+        // an unwarmed game hitches once on the first coin, once on the first swing, once on the first
+        // chest. Music is NOT warmed — those are streamed Songs, and residency is the thing they exist to
+        // avoid (see GameSounds.SoundEffectKeys).
+        var audioPlayer = new ContentAudioPlayer(_content);
+        audioPlayer.Preload(GameSounds.SoundEffectKeys);
+        p.Add("audio", new AudioSystem(_world, audioPlayer), EditTimeBehavior.RunNormally);
         p.Add("logic.sfx", new SoundEffectsSystem(_world), EditTimeBehavior.Freeze);
+        // Music is a SEPARATE backend from the SFX mixer above: the ambient tracks are streamed Songs
+        // through MediaPlayer, not SoundEffects, because as PCM the four of them would be 82.6 MB of
+        // content. Frozen at edit time so the editor is quiet.
+        p.Add("logic.music", new AmbientMusicSystem(_world, new MediaPlayerMusicPlayer(_content), _bossState),
+            EditTimeBehavior.Freeze);
+        // Asks before throwing a run away. Outside every gate: it is the thing doing the freezing, and R
+        // has to work whether or not the world is running.
+        p.Add("logic.confirm",
+            new ConfirmDialogSystem(_world, _inputs, _pause, _font, _viewportManager),
+            EditTimeBehavior.Freeze);
+        // The COUNTDOWN SPELL ceremony. OUTSIDE the gate for the same reason the menu is: it freezes the
+        // world itself, and a gated freezer could never lift the freeze it applied.
+        p.Add("logic.spell", new CountdownSpellSystem(_world, _inputs, _pause, _font, _pixel,
+            _viewportManager, _tutorialGate, _bossState, _progress), EditTimeBehavior.Freeze);
         p.Add("logic.menu.map", new MapViewSystem(_world, _pause, _mapData), EditTimeBehavior.Freeze);
-        p.Add("logic.menu.inventory", new InventoryMenuSystem(_world, _pause, _tuning, _status, _font),
+        p.Add("logic.menu.inventory", new InventoryMenuSystem(_world, _pause, _tuning, _status, _font, _viewportManager),
             EditTimeBehavior.Freeze);
         // The gameplay block as a NAMED GROUP, not one opaque composite (CORE_TENETS §9: "a screen
         // must never pre-build an opaque composite for anything it wants inspectable"). Each child
@@ -364,21 +416,48 @@ public sealed class GameplayScreen : IGameScreen
             void Pausable(string name, ISystem<GameState> system) =>
                 g.Add(name, new PausableSystem(system, _pause));
 
+            // FIRST: it pushes the loadout's integer stats (max hearts, flame capacity) onto the components
+            // that own them, and everything below reads those.
+            Pausable("stats", new PlayerStatsSystem(_world, _tuning));
+            // BEFORE control on purpose: control's movement lock reads the HealFeedback this writes, and a
+            // frame-late read leaks one frame of running into the start of every heal.
+            Pausable("heal", new FlameHealSystem(_world, _inputs, _tuning));
             Pausable("control", new PlayerControlSystem(_world, _inputs, _tuning));
             Pausable("attack", new AttackSystem(_world, _inputs, _tuning, _pixel, FlashCollider, _slashFxSheet, _upSlashFxSheet, _downSlashFxSheet));
-            Pausable("enemies", new EnemyBehaviorSystem(_world, _tuning));
+            Pausable("enemies", new EnemyBehaviorSystem(_world, _tuning, gate: _tutorialGate));
+            // The Necromancer: health, regeneration, the lifebar, and the in-range flag the music reads.
+            // AFTER the bestiary so his lifebar is placed against this frame's positions.
+            Pausable("boss", new NecromancerSystem(_world, _tuning, _pixel, _necroIdle, _necroCast,
+                _bossState, _progress));
+            // His flame patterns. After him, so a pattern is aimed with this frame's in-range answer.
+            Pausable("bossAttacks", new NecromancerAttackSystem(_world, _tuning, _pixel,
+                _purpleFire, _whiteFlame, _bossState, _progress));
+            // Beating him is what ends a world. Pausable: regenerating is a change to the world.
+            Pausable("worldAdvance", new WorldAdvanceSystem(_world, _tuning, _status, _bossState, _progress));
+            // Attack spells the items grant — orbiting fires and seekers. After the boss so a seeker aims
+            // at this frame's positions, and Pausable because they are gameplay, not presentation.
+            Pausable("spells", new SpellSystem(_world, _tuning, _pixel, _redFire, _progress));
             Pausable("velocity", new TransformVelocitySystem(_world, runner));
             Pausable("detection", detection);
             Pausable("resolution", new SolidCollisionResolutionSystem(_world));
             Pausable("playerContact", new PlayerContactSystem(_world));
-            Pausable("enemyContact", new EnemyContactSystem(_world, _tuning, FlashCollider));
+            Pausable("enemyContact", new EnemyContactSystem(_world, _tuning, FlashCollider, _tutorialGate));
             Pausable("hazards", new HazardResponseSystem(_world, _tuning, FlashCollider, WorldBounds));
-            Pausable("chests", new ChestSystem(_world, _inputs, _tuning, _status, _pause, _resolveTexture));
+            Pausable("chests", new ChestSystem(_world, _inputs, _tuning, _status, _pause, _resolveTexture, _progress));
             // The balloon is NOT pausable: it is a readout, and it should stay on screen (and correct)
             // while the inventory the chest just filled is open over it.
             g.Add("chestBalloon", new ChestBalloonSystem(_world, _tuning, _font, _pixel, _coinFalling));
+            // The tutorial wall's key signs. Registered rather than gated: a frozen world still has walls,
+            // and the only thing it ticks is the judder of a sign being demanded.
+            g.Add("tutorialSigns", new TutorialSignSystem(_world, _pixel, _font));
+            // The heal gate. Pausable, because restocking the flames is a change to the world.
+            Pausable("healGate", new HealGateSystem(_world, _tuning, _pixel, _progress));
             Pausable("items", new DroppedItemSystem(_world, _tuning, _status, _pause));
             Pausable("lifeFires", new LifeFireSystem(_world, _tuning));
+            // Blue specks flying a collected fire into the HUD, crediting the stock on arrival. Gated with
+            // gameplay so a frozen world does not bank flames behind the menu.
+            Pausable("flameFlight",
+                new FlameFlightSystem(_world, _tuning, _camera, _hudAnchors, _pixel));
             // Everything a hit knocks loose — coins, bodies, the shed life fire. It listens for
             // AttackSystem's and WorldCycleSystem's messages, so it only has to run after them.
             // Impact specks (smashed bodies today). Sprites over the shared white pixel, so a burst
@@ -390,7 +469,7 @@ public sealed class GameplayScreen : IGameScreen
             Pausable("debris", new DebrisSystem(_world, _tuning, _pixel, _camera, _hudAnchors,
                 coinFalling: _coinFalling, coinIdle: _coinIdle,
                 skeletonDead: _skeletonDead, skullDead: _skullDead, lifeFire: _blueFire));
-            Pausable("enemySpawn", new EnemySpawnSystem(_world, _pixel, _skeleton, _skull));
+            Pausable("enemySpawn", new EnemySpawnSystem(_world, _pixel, _skeleton, _skull, _progress));
             Pausable("playerAnim", new PlayerAnimationSystem(_world, _tuning));
             // PRESENTATION, not gameplay: it keeps running through a chest's unlock ceremony (the world is
             // frozen but the lid still has to swing) and stops once the panel is actually up. Gated like
@@ -398,11 +477,11 @@ public sealed class GameplayScreen : IGameScreen
             g.Add("spriteAnim", new PausableSystem(
                 new SpriteAnimationSystem(_world, resolveTexture), _pause, runDuringCeremony: true));
         });
-        p.Add("logic.clock", new WorldClockSystem(_world, _inputs, _pause, _tuning, _boldFont),
+        p.Add("logic.clock", new WorldClockSystem(_world, _inputs, _pause, _tuning, _boldFont, _tutorialGate),
             EditTimeBehavior.Freeze);
         p.Add("logic.cycle", new WorldCycleSystem(_world, _tuning, _status, _font),
             EditTimeBehavior.Freeze);
-        p.Add("logic.flow", new RunFlowSystem(_world, _inputs, _tuning, _pause, _status, _font),
+        p.Add("logic.flow", new RunFlowSystem(_world, _inputs, _tuning, _pause, _status, _font, _progress),
             EditTimeBehavior.Freeze);
 
         // Commit runs in BOTH modes: an Edit-mode gizmo drag must land in LastPosition, or the
@@ -422,8 +501,11 @@ public sealed class GameplayScreen : IGameScreen
         // The life meter (the row of fires) is HUD-target SPRITES, and the Edit-mode HUD preview only
         // re-projects screen-space TEXT into the camera frame — so it Freezes rather than sitting
         // glued to the editor window's corner; ▶ Play shows it where the player sees it.
-        p.Add("hud.life", new LifeHudSystem(_world, _tuning, _blueFire), EditTimeBehavior.Freeze);
-        p.Add("hud.stats", new StatsHudSystem(_world, _font, _coinFalling, _hudAnchors), EditTimeBehavior.RunNormally);
+        p.Add("hud.life",
+            new LifeHudSystem(_world, _tuning, _blueFire, _redFire, _greenFire, _heart, _graphicsDevice,
+                _hudAnchors),
+            EditTimeBehavior.Freeze);
+        p.Add("hud.stats", new StatsHudSystem(_world, _font, _coinFalling, _hudAnchors, _skullIcon), EditTimeBehavior.RunNormally);
         // The minimap reads the SAME reduced world the menu's map page draws (WorldMapData), so the
         // expensive reduction happens once per run for both.
         p.Add("hud.minimap", new MiniMapSystem(_world, _pause, _mapData), EditTimeBehavior.RunNormally);
@@ -488,12 +570,21 @@ public sealed class GameplayScreen : IGameScreen
         // outlines, always on and blinking WHITE on every registered contact. Filtered to those
         // three — the terrain bakes ~90 merged colliders that would otherwise bury the overlay.
         // Runs after the draw prep so its transient meshes survive to the render this frame.
+        //
+        // NOT BUILT WHEN THE FLAG IS OFF, and that is about its CONSTRUCTOR, not its Update: the
+        // system opens a live `ColliderTagComponent` EntitySet, which DefaultEcs then maintains on
+        // every collider entity the world creates or disposes — every baked terrain rect, every
+        // enemy, for the whole run — to feed an overlay nobody is looking at. `FlashCollider` is
+        // already null-conditional, so the damage sites need no change.
         ColliderDebugSystem.Enabled = _tuning.DebugColliders;
-        _colliderDebug = new ColliderDebugSystem(_world)
+        if (_tuning.DebugColliders)
         {
-            Filter = e => e.Has<PlayerStateComponent>() || e.Has<EnemyComponent>() || e.Has<HazardComponent>(),
-        };
-        p.Add("debug.colliders", _colliderDebug, EditTimeBehavior.RunNormally);
+            _colliderDebug = new ColliderDebugSystem(_world)
+            {
+                Filter = e => e.Has<PlayerStateComponent>() || e.Has<EnemyComponent>() || e.Has<HazardComponent>(),
+            };
+            p.Add("debug.colliders", _colliderDebug, EditTimeBehavior.RunNormally);
+        }
 
         if (_editor != null)
         {
@@ -525,14 +616,19 @@ public sealed class GameplayScreen : IGameScreen
         p.Add("finalDraw", new FinalDrawSystem(spriteBatch, graphicsDevice, _viewportManager, renderLayers),
             EditTimeBehavior.RunNormally);
 
-        p.Add("screenshots", new ScreenshotCaptureSystem(graphicsDevice, captureIntervalSeconds: 0.5f, debugDir)
-        {
-            // Camera AND player pose in the filename: agents map screenshot pixels to world
-            // coordinates, and can tell "the player left the view" from "the camera drifted".
-            AnnotateFilename = () => FormattableString.Invariant(
-                $"cam{camera.Position.X:F0}x{camera.Position.Y:F0}z{camera.Zoom:F2}_ply{PlayerPose()}"),
-            IsEnabled = PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCREENSHOT") == "1",
-        }, EditTimeBehavior.RunNormally);
+        // Frame capture, MONODREAMS_SCREENSHOT=1 only — and absent from the pipeline entirely without
+        // it, rather than registered-and-inert. Constructing it is not free of side effects: it mkdirs
+        // the debug directory and logs, so a shipped run that never captures anything was still
+        // creating a debug/ folder beside the executable on every boot.
+        if (PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCREENSHOT") == "1")
+            p.Add("screenshots", new ScreenshotCaptureSystem(graphicsDevice, captureIntervalSeconds: 0.5f, debugDir)
+            {
+                // Camera AND player pose in the filename: agents map screenshot pixels to world
+                // coordinates, and can tell "the player left the view" from "the camera drifted".
+                AnnotateFilename = () => FormattableString.Invariant(
+                    $"cam{camera.Position.X:F0}x{camera.Position.Y:F0}z{camera.Zoom:F2}_ply{PlayerPose()}"),
+                IsEnabled = true,
+            }, EditTimeBehavior.RunNormally);
 
         return p.Build();
     }
@@ -587,6 +683,8 @@ public sealed class GameplayScreen : IGameScreen
     {
         var player = GameplayFactory.CreatePlayer(_world, new Vector2(120, -100), _pixel, _tuning, _witchAtlas);
         if (_slashFxSheet != null) GameplayFactory.CreateSlashFx(_world, _slashFxSheet, player);
+        if (_healFxSheet != null) GameplayFactory.CreateHealFx(_world, _healFxSheet);
+        else Logger.Warning($"Heal FX art missing ({WitchSprites.HealFxKey}) — healing shows no effect.");
         if (_editorEnabled) AttachHudLayer();
     }
 

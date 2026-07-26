@@ -15,18 +15,31 @@ using MonoDreams.State;
 namespace Gmtk2026.Gameplay.Systems;
 
 /// <summary>
-/// The roguelike world loop: <b>everything resets each run</b>. Watches Goal-layer contacts —
-/// reaching the exit banks the remaining clock, celebrates briefly (clock frozen), and starts the
-/// next world with the banked bonus on top (single-world prototype: the same world, re-dealt).
+/// The roguelike world loop: <b>everything resets each run</b>.
+///
+/// <para><b>There is no finish line any more.</b> A world used to end by touching a green slab, which banked
+/// the remaining clock as a bonus on the next one. Beating the NECROMANCER is now the only way out, and he
+/// stands on the very cell that slab occupied — so a run that reached the exit and a run that reached the
+/// boss are the same run, and the clock is no longer a currency you carry between worlds.</para>
+///
 /// Consumes <see cref="RunReset"/> requests (out of time / death / manual R) for the hard resets.
 /// The reset itself: player back at spawn with full HP, wallet and inventory cleared, clock
 /// rebuilt — chests re-deal, enemies respawn, the boss gate closes, and dropped items evaporate in
 /// their own systems (all subscribe to the same <see cref="RunReset"/>). Also renders the shared
 /// fading status line. Runs OUTSIDE the pause gate (R must work anytime; closes the menu on reset).
+///
+/// <para><b>A reset is now two different events wearing one message.</b> A run that ENDED (death, the clock)
+/// starts the ladder over and reproduces the tutorial's deliberately-damaged start; a run that ADVANCED a
+/// world (<c>WorldAdvanceSystem</c>, after the Necromancer falls) keeps every item she is carrying and brings
+/// both pools back FULL — the items are the whole reason to go one deeper. The two are told apart by
+/// <c>WorldProgress.Index</c>, which is raised only by beating him and dropped back here by the run-enders,
+/// so "which world is this" and "does she keep what she has" are one fact rather than two that can disagree.
+/// A manual R is deliberately NOT a run-ender for that purpose: <c>WorldGenSystem</c> republishes its own
+/// rebuild as a <c>Manual</c> reset, so treating Manual as the end of a run would wipe the ladder one frame
+/// after every advance raised it.</para>
 /// </summary>
 public sealed class RunFlowSystem : ISystem<GameState>
 {
-    private const float ClearCelebrationSeconds = 1.6f;
     private const float StatusFadeSeconds = 0.7f;
 
     private readonly World _world;
@@ -37,21 +50,19 @@ public sealed class RunFlowSystem : ISystem<GameState>
     private readonly PlayerTuning _t;
     private readonly PauseGate _pause;
     private readonly StatusLine _status;
+    private readonly WorldProgress _progress;
     private readonly Entity _statusText;
     private readonly BitmapFont _font;
     private readonly List<IDisposable> _subscriptions = [];
 
     private RunResetReason? _pendingReset;
-    private bool _goalTouched;
-    private bool _celebrating;
-    private float _celebrationTimer;
-    private float _bankedSeconds;
 
     public bool IsEnabled { get; set; } = true;
 
     public RunFlowSystem(World world, GameInputs inputs, PlayerTuning tuning, PauseGate pause,
-        StatusLine status, BitmapFont font)
+        StatusLine status, BitmapFont font, WorldProgress? progress = null)
     {
+        _progress = progress ?? new WorldProgress();
         _world = world;
         _players = world.GetEntities().With<PlayerStateComponent>().AsSet();
         _spawns = world.GetEntities().With<PlayerSpawnComponent>().With<TransformComponent>().AsSet();
@@ -63,6 +74,9 @@ public sealed class RunFlowSystem : ISystem<GameState>
         _font = font;
         _subscriptions.Add(world.Subscribe<RunReset>(OnRunReset));
         _subscriptions.Add(world.Subscribe<CollisionMessage>(OnCollision));
+        // The DEATH WARD listens to the blow, not to the reset — see TryWard for why the obvious place is
+        // the wrong one.
+        _subscriptions.Add(world.Subscribe<PlayerDamaged>(OnPlayerDamaged));
 
         _statusText = world.CreateEntity();
         _statusText.Set(new EntityInfoComponent("StatusText"));
@@ -85,67 +99,98 @@ public sealed class RunFlowSystem : ISystem<GameState>
 
     private void OnCollision(in CollisionMessage message)
     {
-        if (message.Layer == CollisionLayers.Goal) _goalTouched = true;
+    }
+
+    /// <summary>
+    /// The DEATH WARD (<c>ItemStat.DeathWard</c>): a fatal blow refused, paid for in blue flames.
+    ///
+    /// <para><b>It hangs off the damage, not off the reset, and that is the whole trick.</b> The obvious
+    /// implementation — swallow <c>RunResetReason.Death</c> where this system consumes it — reads correctly
+    /// and is wrong: <c>RunReset</c> is published SYNCHRONOUSLY and half the game is subscribed to it, so by
+    /// the time it arrives here the coins, the corpses, the floating fires, the dropped items and the boss's
+    /// flames have already been swept. Swallowing it then does not save the run, it wipes the world and
+    /// leaves her standing in it. All three damage sites (<c>EnemyContactSystem</c>,
+    /// <c>HazardResponseSystem</c>, the Necromancer's flames) instead publish <see cref="PlayerDamaged"/>
+    /// AFTER subtracting and BEFORE testing for death, and each then re-reads <c>HealthComponent.Current</c>
+    /// — which is a class, so putting a heart back inside this handler means the blow is simply not fatal
+    /// and no reset is ever published at all. One interception, three sites, nothing to swallow.</para>
+    ///
+    /// <para>The price is one heart's worth of flames — <c>PlayerTuning.FlamesPerHeart</c>, the same four
+    /// <c>FlameHealSystem</c> charges — because that is exactly what the ward IS: the heal she did not have
+    /// time to cast, cast for her at the last possible instant. Reusing the number keeps the two from
+    /// drifting into "healing costs four but dying costs six" with nothing to explain the difference.</para>
+    ///
+    /// <para>One save per WORLD, not per run: <c>DeathWardsSpent</c> is cleared in <see cref="DoReset"/>, so
+    /// going one deeper recharges it and a single Legendary cannot make the ladder unlosable.</para>
+    /// </summary>
+    private void OnPlayerDamaged(in PlayerDamaged blow)
+    {
+        foreach (var player in _players.GetEntities())
+        {
+            if (!player.Has<HealthComponent>() || !player.Has<PlayerLoadoutComponent>()) return;
+            var health = player.Get<HealthComponent>();
+            if (health.Current > 0f) return;
+
+            var loadout = player.Get<PlayerLoadoutComponent>();
+            if (loadout.DeathWardsLeft <= 0 || loadout.Flames < _t.FlamesPerHeart) return;
+
+            loadout.Flames -= _t.FlamesPerHeart;
+            loadout.DeathWardsSpent++;
+            health.Current = 1f;
+
+            // The knockback and the hurt lock the blow applied are LEFT ALONE — she was hit, and the ward
+            // buys the heart back, not the impact. Only the invulnerability window is widened to the full
+            // hurt window, so the ward can never be spent twice on the same crowd in the same second.
+            var s = player.Get<PlayerStateComponent>();
+            s.InvulnTimer = MathF.Max(s.InvulnTimer, _t.HurtInvulnSeconds);
+
+            _status.Show($"DEATH WARD — {_t.FlamesPerHeart} FLAMES BURNED");
+            // Rising embers in the flames' own colour: the burst has to say WHERE the price came from, or
+            // surviving a fatal hit reads as the game being generous rather than as something being spent.
+            _world.Publish(new ParticleBurst(blow.Position, Palette.LifeFire, Count: 18, Speed: 92f,
+                Seconds: 0.5f, Size: 2f, GravityScale: -0.35f, Drag: 2.4f));
+            // The heart-bought-back shimmer, which is precisely what happened.
+            _world.Publish(new PlaySoundRequest(GameSounds.HealSuccess, GameSounds.HealSuccessVolume));
+            Logger.Info($"Death ward spent ({loadout.DeathWardsLeft} left this world) — " +
+                        $"{_t.FlamesPerHeart} flames burned, {loadout.Flames} in stock.");
+            return;
+        }
     }
 
     public void Update(GameState state)
     {
         if (!IsEnabled)
         {
-            _goalTouched = false;
             _pendingReset = null;
             return;
         }
 
         RenderStatus(state.Time);
 
-        // Reaching the exit: bank the remaining clock, savor the moment, then the next world.
-        if (_goalTouched && !_celebrating)
-        {
-            _celebrating = true;
-            _celebrationTimer = ClearCelebrationSeconds;
-            foreach (var player in _players.GetEntities())
-            {
-                var clock = player.Get<WorldClockComponent>();
-                clock.Frozen = true;
-                _bankedSeconds = clock.Remaining;
-            }
-            _status.Show($"WORLD CLEARED — {FormatClock(_bankedSeconds)} BANKED FOR THE NEXT WORLD", 3f);
-            Logger.Info($"World cleared with {_bankedSeconds:0.0}s banked.");
-        }
-        _goalTouched = false;
-
-        if (_celebrating)
-        {
-            _celebrationTimer -= state.Time;
-            _pendingReset = null; // the celebration owns the transition
-            if (_celebrationTimer <= 0)
-            {
-                _celebrating = false;
-                _world.Publish(new RunReset(RunResetReason.Cleared)); // chest/enemy/drop systems re-deal
-            }
-            return;
-        }
-
-        if (_inputs.Reset.JustPressed()) _pendingReset ??= RunResetReason.Manual;
+        // R no longer resets directly: ConfirmDialogSystem asks first and publishes RunReset on a yes.
+        // Reset requests still arrive here as MESSAGES (death, out of time, the dialog's confirm), so this
+        // system's job is unchanged — it just no longer reads the key.
 
         if (_pendingReset is { } reason)
         {
             _pendingReset = null;
-            var bonus = reason == RunResetReason.Cleared ? _bankedSeconds : 0f;
-            DoReset(bonus, reason switch
+            // The run is over, so the ladder goes back to its first rung — BEFORE the index is read below,
+            // because the index is what decides whether she keeps what she is carrying.
+            if (reason is RunResetReason.Death or RunResetReason.OutOfTime) _progress.Reset();
+            var advancing = _progress.Index > 0;
+            DoReset(advancing ? $"WORLD {_progress.Number} — THE COUNT BEGINS AGAIN" : reason switch
             {
                 RunResetReason.OutOfTime => "OUT OF TIME — NEW RUN",
                 RunResetReason.Death => "YOU DIED — NEW RUN",
                 RunResetReason.Manual => "RUN RESET",
-                RunResetReason.Cleared => $"NEXT WORLD — +{FormatClock(bonus)} BONUS ON THE CLOCK",
                 _ => "NEW RUN",
-            });
+            }, advancing);
         }
     }
 
-    /// <summary>Everything resets each run (a Cleared reset carries the banked clock bonus).</summary>
-    private void DoReset(float bonusSeconds, string statusLabel)
+    /// <summary>Everything resets each run — except what she carried down from the world above, when
+    /// <paramref name="advancing"/>.</summary>
+    private void DoReset(string statusLabel, bool advancing)
     {
         var spawn = FindSpawn();
         _pause.MenuOpen = false;
@@ -170,16 +215,43 @@ public sealed class RunFlowSystem : ISystem<GameState>
             s.InvulnTimer = _t.ResetInvulnSeconds;
 
             var health = player.Get<HealthComponent>();
-            health.Current = health.Max;
-
             var loadout = player.Get<PlayerLoadoutComponent>();
-            loadout.Coins = 0;
-            loadout.Carried.Clear();
-            loadout.Recompute();
+            loadout.Coins = 0;               // the wallet is one world's economy — see the branch below
+            loadout.FlamesInFlight = 0;      // FlameFlightSystem wipes the specks; this reopens the gate
+            // The death ward recharges per WORLD, and this is the only place that says so. It is cleared on
+            // both branches deliberately: on a run-ender the loadout is wiped below anyway, and on an
+            // ADVANCE the recharge is the reward — she paid for the save with flames she no longer has.
+            loadout.DeathWardsSpent = 0;
+
+            if (advancing)
+            {
+                // What she EARNED comes with her: the loadout is untouched, so the multipliers it derives are
+                // exactly what they were when he fell, and both pools come back FULL — she is starting a
+                // harder world, not repeating a lesson. Flames are set after the recompute because their cap
+                // is a derived field, and a heal-speed or flame-slot item makes the two disagree otherwise.
+                // The wallet does NOT travel: carrying a hoard down would buy out the next world's chests
+                // before its first enemy, and the coins are what make its enemies worth killing.
+                loadout.Recompute();
+                loadout.Flames = loadout.FlameCapacity;
+                health.Current = health.Max;
+            }
+            else
+            {
+                // A reset re-runs the TUTORIAL START, not a full heal: the room it drops her back into still
+                // has its four flames, and arriving there already whole would make them litter.
+                health.Current = MathF.Max(1f, health.Max - _t.StartingHeartsMissing);
+                loadout.Flames = _t.StartWithEmptyFlames ? 0 : loadout.FlameCapacity;
+                loadout.Carried.Clear();
+                loadout.Recompute();
+            }
 
             var clock = player.Get<WorldClockComponent>();
-            clock.Remaining = _t.CycleSeconds + bonusSeconds;
+            clock.Remaining = _t.CycleSeconds;
             clock.Cycle = 0;
+            // The cycle multiplier resets even on an advance, and that is the HANDOFF between the two ways
+            // enemies harden: the world's dials are baked into what EnemySpawnSystem creates, and the cycle
+            // then multiplies from there. Carrying the old world's multiplier across would compound one
+            // world's countdown into the next one's opening minute.
             clock.Multiplier = 1f;
             clock.Frozen = false;
         }
@@ -192,7 +264,9 @@ public sealed class RunFlowSystem : ISystem<GameState>
         }
 
         _status.Show(statusLabel);
-        Logger.Info($"Run reset — player at {spawn}, clock {_t.CycleSeconds + bonusSeconds:0}s.");
+        Logger.Info($"Run reset — world {_progress.Number}, player at {spawn}, " +
+                    $"clock {_t.CycleSeconds:0}s" +
+                    (advancing ? ", carrying her loadout down whole." : "."));
     }
 
     private Vector2 FindSpawn()

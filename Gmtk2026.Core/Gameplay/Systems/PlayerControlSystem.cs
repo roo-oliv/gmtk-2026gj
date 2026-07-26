@@ -49,23 +49,38 @@ public sealed class PlayerControlSystem : ISystem<GameState>
         {
             var s = player.Get<PlayerStateComponent>();
             var vel = player.Get<VelocityComponent>();
-            var maxRun = _t.MaxRun;
+            // Items scale run speed multiplicatively (Items / PlayerLoadoutComponent).
+            var maxRun = _t.MaxRun * player.Get<PlayerLoadoutComponent>().MoveSpeedMultiplier;
 
             s.WallJumpLockTimer = Math.Max(0, s.WallJumpLockTimer - dt);
             s.HurtLockTimer = Math.Max(0, s.HurtLockTimer - dt);
             s.AttackRecoilTimer = Math.Max(0, s.AttackRecoilTimer - dt);
             s.InvulnTimer = Math.Max(0, s.InvulnTimer - dt);
 
-            if (_inputs.Jump.JustPressed()) s.JumpPressedTime = now;
+            // HEALING OWNS THE BODY. While flames are actually going in she cannot run, jump or turn: the
+            // heal is a commitment, and being able to walk out of it for free would make the 1.2s cost
+            // nothing. Gated on Consuming rather than on the key being down, so a REFUSED heal never
+            // freezes the player — holding H with no flames must not be a way to get stuck.
+            var healing = s.HealFeedback == HealFeedback.Consuming;
+            if (healing)
+            {
+                // Zeroing vx is NOT cosmetic: the run block below is skipped entirely while healing, and
+                // that block is the only thing that applies ground friction — left alone she would coast
+                // at whatever speed she was running at, healing serenely across the room.
+                vel.Current.X = 0f;
+                s.JumpPressedTime = float.MinValue;   // drop a buffered jump rather than firing it on release
+            }
+
+            if (!healing && _inputs.Jump.JustPressed()) s.JumpPressedTime = now;
 
             // Facing locks while a swing window is open (Hollow Knight): you can move backward
             // mid-swing, but the body keeps facing the cast — the wall jump still overrides.
-            var dir = _inputs.HorizontalAxis(state);
+            var dir = healing ? 0 : _inputs.HorizontalAxis(state);
             if (dir != 0 && s.WallJumpLockTimer <= 0 && s.HurtLockTimer <= 0 && s.SwingTimer <= 0)
                 s.Facing = dir;
 
             // --- Horizontal run (knockback, wall-jump, and sword-recoil locks own vx while active) ---
-            if (s.WallJumpLockTimer <= 0 && s.HurtLockTimer <= 0 && s.AttackRecoilTimer <= 0)
+            if (!healing && s.WallJumpLockTimer <= 0 && s.HurtLockTimer <= 0 && s.AttackRecoilTimer <= 0)
             {
                 var target = dir * maxRun;
                 float accel;

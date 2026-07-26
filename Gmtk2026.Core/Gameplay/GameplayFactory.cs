@@ -1,3 +1,4 @@
+using System;
 using DefaultEcs;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -32,7 +33,8 @@ public static class GameplayFactory
         player.Set(new VelocityComponent());
         player.Set(new BoxColliderComponent(
             tuning.ColliderSize,
-            [CollisionLayers.Solid, CollisionLayers.Hazard, CollisionLayers.Goal, CollisionLayers.Enemy]));
+            [CollisionLayers.Solid, CollisionLayers.Hazard, CollisionLayers.Goal, CollisionLayers.Enemy,
+             CollisionLayers.OneWay]));
         if (witchAtlas != null)
         {
             player.Set(new SpriteInfoComponent
@@ -74,8 +76,16 @@ public static class GameplayFactory
             MaxDistanceY = tuning.CameraMaxDistanceY,
         });
         player.Set(new PlayerStateComponent { LastSafePosition = spawn });
-        player.Set(new HealthComponent(tuning.PlayerMaxHealth));
-        player.Set(new PlayerLoadoutComponent());
+        // One heart down and no flames: the tutorial room's four flames are the lesson, and a player who
+        // starts full has no reason to learn it.
+        player.Set(new HealthComponent(tuning.PlayerMaxHealth)
+        {
+            Current = MathF.Max(1f, tuning.PlayerMaxHealth - tuning.StartingHeartsMissing),
+        });
+        player.Set(new PlayerLoadoutComponent
+        {
+            Flames = tuning.StartWithEmptyFlames ? 0 : tuning.MaxFlames,
+        });
         player.Set(new WorldClockComponent(tuning.CycleSeconds));
         return player;
     }
@@ -110,6 +120,44 @@ public static class GameplayFactory
         });
         fx.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
         fx.Set(new SlashFxComponent());
+        return fx;
+    }
+
+    /// <summary>The healing sparkles (one per world): parked on the player's centre and made opaque by
+    /// <c>FlameHealSystem</c> while flames are going in, transparent otherwise.
+    ///
+    /// <para>NOT parented to the player, for the same reason the slash effect is not: a transform parent
+    /// would be one more thing to keep in step, and the driving system already writes the position every
+    /// frame it matters. Drawn just OVER the player's own depth: the effect is anchored on her base and its
+    /// ink rises up her legs, so behind her it was mostly hidden by the silhouette it belongs to.</para></summary>
+    public static Entity CreateHealFx(World world, Texture2D sheet)
+    {
+        var fx = world.CreateEntity();
+        fx.Set(new EntityInfoComponent("HealFx"));
+        fx.Set(new TransformComponent(Vector2.Zero));
+        fx.Set(new SpriteInfoComponent
+        {
+            SpriteSheet = sheet,
+            AssetKey = WitchSprites.HealFxKey,
+            Source = WitchSprites.HealFxCellRect(0),
+            Size = new Vector2(WitchSprites.HealFxCell),
+            Origin = WitchSprites.HealFxOrigin,
+            Color = Color.Transparent,
+            Target = RenderTargetID.Main,
+            // IN FRONT of the player (0.7), not behind her. Tucking it under read as sparkles happening on
+            // the far side of a solid silhouette — most of the effect is drawn over her boots and legs, and
+            // her body was cutting a hole in the very thing it was supposed to be lifting off her.
+            LayerDepth = 0.71f,
+        });
+        fx.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
+        fx.Set(new SpriteAnimationComponent
+        {
+            Frames = WitchSprites.HealFxClip,
+            DefaultFrameDuration = WitchSprites.HealFxFrameSeconds,
+            Loop = true,
+            Playing = false,
+        });
+        fx.Set(new HealFxComponent());
         return fx;
     }
 

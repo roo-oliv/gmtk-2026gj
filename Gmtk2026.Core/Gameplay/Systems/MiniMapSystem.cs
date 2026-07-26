@@ -91,6 +91,7 @@ public sealed class MiniMapSystem : ISystem<GameState>
     private VertexPositionColor[]? _markerVertices;
     private int[]? _markerIndices;
     private Point _builtCentre = new(int.MinValue, int.MinValue);
+    private int _builtVersion = -1;
 
     public bool IsEnabled { get; set; } = true;
 
@@ -102,7 +103,9 @@ public sealed class MiniMapSystem : ISystem<GameState>
         _players = world.GetEntities().With<PlayerStateComponent>().With<TransformComponent>().AsSet();
         _enemies = world.GetEntities().With<EnemyComponent>().With<TransformComponent>().AsSet();
         _chests = world.GetEntities().With<ChestComponent>().With<TransformComponent>().AsSet();
-        _goals = world.GetEntities().With<GoalComponent>().With<TransformComponent>().AsSet();
+        // The objective dot is the NECROMANCER: the touchable exit is gone, and he stands on the cell
+        // it used to occupy, so the map keeps pointing at the thing that ends the world.
+        _goals = world.GetEntities().With<NecromancerComponent>().With<TransformComponent>().AsSet();
 
         _border = Quad(world, "MiniMapBorder",
             new Rectangle(Left - Border, Top - Border, Width + Border * 2, Height + Border * 2),
@@ -157,9 +160,13 @@ public sealed class MiniMapSystem : ISystem<GameState>
         }
 
         var centre = _map.BlockAt(position);
-        if (centre != _builtCentre || _terrainVertices == null)
+        // The crop caches on the centre block, which refreshes on any crossing — but a new run whose spawn
+        // lands on the SAME block would keep the old world's crop, so the reduction's version invalidates
+        // it too. (A content hash cannot: every generated world has identical dimensions.)
+        if (centre != _builtCentre || _map.Version != _builtVersion || _terrainVertices == null)
         {
             _builtCentre = centre;
+            _builtVersion = _map.Version;
             BuildCrop(centre);
         }
         BuildMarkers(centre);

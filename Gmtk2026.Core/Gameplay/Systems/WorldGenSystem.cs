@@ -41,6 +41,9 @@ public sealed class WorldGenSystem : ISystem<GameState>
 {
     private readonly World _world;
     private readonly WorldSpec _spec;
+
+    /// <summary>Told where the tutorial's exit plate is, so the run can arm when she crosses it.</summary>
+    private readonly TutorialGate _gate;
     private readonly WorldGenerator _generator;
     private readonly Texture2D _pixel;
     private readonly Texture2D? _decorSheet;
@@ -50,6 +53,10 @@ public sealed class WorldGenSystem : ISystem<GameState>
     private readonly IDisposable _resetSubscription;
     private readonly List<Entity> _markers = [];
     private readonly List<Entity> _decor = [];
+
+    /// <summary>Tutorial apparatus, held back until AFTER the rebuild's <c>RunReset</c> has gone out. See
+    /// <see cref="PublishTutorialProps"/> — the ordering is the whole point of the list existing.</summary>
+    private readonly List<Action> _tutorialProps = [];
 
     private Entity _terrain;
     private int _seed;
@@ -69,8 +76,9 @@ public sealed class WorldGenSystem : ISystem<GameState>
 
     public WorldGenSystem(World world, WorldSpec spec, Texture2D pixel,
         Action<Entity>? bakeNow = null, string? debugDir = null, bool regenerateOnReset = true,
-        Texture2D? decorSheet = null)
+        Texture2D? decorSheet = null, TutorialGate? gate = null)
     {
+        _gate = gate ?? new TutorialGate();
         _world = world;
         _spec = spec;
         _generator = new WorldGenerator(spec);
@@ -105,9 +113,16 @@ public sealed class WorldGenSystem : ISystem<GameState>
 
     public void Update(GameState state)
     {
-        if (!IsEnabled || _pendingSeed is not { } seed) return;
-        _pendingSeed = null;
-        Build(seed, republishReset: true);
+        if (!IsEnabled) return;
+
+        if (_pendingSeed is { } seed)
+        {
+            _pendingSeed = null;
+            Build(seed, republishReset: true);
+            return;   // the props go out NEXT frame — see PublishTutorialProps for why
+        }
+
+        PublishTutorialProps();
     }
 
     private void Build(int seed, bool republishReset)
@@ -135,6 +150,30 @@ public sealed class WorldGenSystem : ISystem<GameState>
             _world.Publish(new RunReset(RunResetReason.Manual));
             _rebuilding = false;
         }
+    }
+
+    /// <summary>
+    /// Hands out the tutorial's flames, bodies, signs and heal gate — a WHOLE FRAME after the rebuild that
+    /// asked for them.
+    ///
+    /// <para><b>Publishing them later in the same frame is not late enough, and the difference is the
+    /// difference between a tutorial and an empty room.</b> <c>DebrisSystem</c> and <c>LifeFireSystem</c>
+    /// sweep everything they own on a <c>RunReset</c>, but they do it in their own <c>Update</c>, not inside
+    /// the publish — and this system is registered at "worldGen", AHEAD of the whole "logic.game" group they
+    /// live in. So a rebuild published the reset, spawned the props immediately after, and then those two
+    /// systems ran later in that very frame, saw their pending flag, and swept the props away. Every death,
+    /// not intermittently: the player came back to a tutorial with no flames and no heal gate. It only ever
+    /// worked on the FIRST build, which publishes no reset at all.</para>
+    ///
+    /// <para>Deferring by a frame is what makes the ordering irrelevant: by the next update every sweeper has
+    /// consumed its flag, so nothing is left holding a grudge against entities that did not exist yet.</para>
+    /// </summary>
+    private void PublishTutorialProps()
+    {
+        foreach (var place in _tutorialProps) place();
+        if (_tutorialProps.Count > 0)
+            Logger.Debug($"[tutorial] {_tutorialProps.Count} prop(s) placed after the reset.");
+        _tutorialProps.Clear();
     }
 
     /// <summary>One grid entity holds the whole painted world. Reused across rebuilds — the bake
@@ -170,9 +209,12 @@ public sealed class WorldGenSystem : ISystem<GameState>
             if (marker.IsAlive) marker.Dispose();
         _markers.Clear();
 
+        _tutorialProps.Clear();
+
         var cell = _spec.CellSize;
         var chests = 0;
         var enemies = 0;
+        var ledges = 0;
 
         foreach (var marker in world.Markers)
         {
@@ -190,13 +232,11 @@ public sealed class WorldGenSystem : ISystem<GameState>
                     break;
 
                 case WorldMarkerKind.Exit:
-                    Add("Exit", "Exit", new Vector2(centreX, surfaceY - 48),
-                        new Vector2(64, 96), Palette.Goal, 0.5f, e =>
-                        {
-                            e.Set(new GoalComponent());
-                            e.Set(new BoxColliderComponent(new Vector2(64, 96),
-                                activeLayers: new HashSet<int> { CollisionLayers.Goal }, passive: true));
-                        });
+                    // NOTHING IS BUILT. The exit used to be a green slab you touched to bank the clock and
+                    // start the next world; that mechanic is gone — beating the Necromancer is the only way
+                    // out — and he now STANDS on this exact cell, so building a second objective here would
+                    // put a finish line inside the boss. The marker survives because the generator's repair
+                    // machinery works to keep it reachable, which is precisely the guarantee he inherits.
                     break;
 
                 case WorldMarkerKind.ChestSpot:
@@ -204,6 +244,68 @@ public sealed class WorldGenSystem : ISystem<GameState>
                         new Vector2(26, 22), Palette.ChestLow, 0.55f,
                         e => e.Set(new ChestSpawnComponent()));
                     break;
+
+                case WorldMarkerKind.OneWayPlatform:
+                    // The tutorial's exit. This one ARMS THE RUN: getting above it is the starting gun.
+                    AddOneWay(marker, "TutorialExit", TutorialRoom.OpeningCells, arms: true);
+                    break;
+
+                case WorldMarkerKind.OneWayLedge:
+                    // The lid over the attack-down pit — the same collider, and deliberately NOT the gate.
+                    AddOneWay(marker, $"Ledge{++ledges:00}", 4, arms: false);
+                    break;
+
+                case WorldMarkerKind.TutorialFlame:
+                {
+                    // A real life fire, the same entity a dying enemy sheds — so what she learns to collect
+                    // here is exactly what she will collect for the rest of the run.
+                    var position = new Vector2(centreX, surfaceY - cell);
+                    _tutorialProps.Add(() => _world.Publish(new Message.TutorialFlameRequest(position)));
+                    break;
+                }
+
+                case WorldMarkerKind.TutorialCorpse:
+                {
+                    // Bodies rest ON the surface, which is where a landed one ends up (DebrisSystem.Land
+                    // parks the transform at surfaceY), so a placed body sits identically to a killed one.
+                    // The facing alternates off the cell's parity: six bodies all lying the same way read as
+                    // a queue, and there is no RNG in this generator to draw on.
+                    var position = new Vector2(centreX, surfaceY);
+                    var kind = marker.Kind == "skull" ? EnemyKind.Skull : EnemyKind.Skeleton;
+                    var facing = new Vector2(marker.CellX % 2 == 0 ? -1f : 1f, 0f);
+                    _tutorialProps.Add(() =>
+                        _world.Publish(new Message.TutorialCorpseRequest(position, kind, facing)));
+                    break;
+                }
+
+                case WorldMarkerKind.HealGate:
+                {
+                    // The marker's cell is the line's TOP, so this one measures DOWN from the cell rather
+                    // than up from a surface like the grounded markers do.
+                    var rows = int.TryParse(marker.Kind, out var cells) ? cells : 20;
+                    var topY = GridOrigin.Y + marker.CellY * cell;
+                    var position = new Vector2(centreX, topY);
+                    _tutorialProps.Add(() => _world.Publish(new HealGateRequest(position, rows * cell)));
+                    break;
+                }
+
+                case WorldMarkerKind.Necromancer:
+                {
+                    // Deferred with the tutorial props and for the same reason: he is spawned by a system
+                    // that sweeps its own entities on a run reset, and the rebuild republishes one.
+                    var position = new Vector2(centreX, surfaceY - NecromancerSprites.Collider.Y / 2f);
+                    _tutorialProps.Add(() => _world.Publish(new NecromancerRequest(position)));
+                    break;
+                }
+
+                case WorldMarkerKind.TutorialKey:
+                {
+                    if (!int.TryParse(marker.Kind, out var index)) break;
+                    var position = new Vector2(centreX, surfaceY - cell);
+                    _tutorialProps.Add(() =>
+                        _world.Publish(new Message.TutorialSignRequest(position, index)));
+                    break;
+                }
 
                 case WorldMarkerKind.Enemy:
                 {
@@ -228,6 +330,29 @@ public sealed class WorldGenSystem : ISystem<GameState>
 
         Logger.Info($"[world] Markers built: {enemies} enemy spawns, {chests} chest spots, " +
                     "1 player spawn, 1 exit.");
+
+        /// <summary>A passive collider on the ONE-WAY layer, so SolidCollisionResolutionSystem resolves it
+        /// only for a body falling onto it. Enemies are not active on that layer, which is what keeps them
+        /// out of the tutorial — and, for the pit lid, what keeps the sealed skeleton in.</summary>
+        void AddOneWay(WorldMarker marker, string name, int defaultCells, bool arms)
+        {
+            var width = (int.TryParse(marker.Kind, out var cells) ? cells : defaultCells) * cell;
+            // Deliberately THIN (a third of a cell): a thick plate would let her clip into its side on the
+            // way up and be pushed back down by the very platform she is passing through.
+            var thickness = MathF.Max(2f, cell / 3f);
+            var plateX = GridOrigin.X + marker.CellX * cell + width / 2f;
+            var plateY = GridOrigin.Y + (marker.CellY + 1) * cell;
+            if (arms) _gate.ExitY = plateY;   // the gate arms the run when she gets above this line
+            // The collider's origin is its CENTRE, so it is dropped by half its thickness to put its TOP
+            // FACE exactly on the surface line. Centring it on the line instead left the top sticking up
+            // 1.3px above the floor either side of it, and walking into that reads as a wall: she was
+            // stopped dead at the left lip of the attack-down pit and could not reach the rest of the
+            // course without jumping. A platform flush with the floor it interrupts is the whole illusion.
+            Add("OneWay", name, new Vector2(plateX, plateY + thickness / 2f),
+                new Vector2(width, thickness), Palette.OneWayPlate, 0.46f,
+                e => e.Set(new BoxColliderComponent(new Vector2(width, thickness),
+                    activeLayers: new HashSet<int> { CollisionLayers.OneWay }, passive: true)));
+        }
 
         void Add(string type, string name, Vector2 position, Vector2 size, Color color, float depth,
             Action<Entity> configure)

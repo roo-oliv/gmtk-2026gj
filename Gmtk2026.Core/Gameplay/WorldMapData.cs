@@ -66,6 +66,14 @@ public sealed class WorldMapData
     /// <summary>Whether there is a world to draw.</summary>
     public bool Ready => Width > 0 && Height > 0;
 
+    /// <summary>
+    /// Bumped once per actual reduction, and the ONLY safe cache key for a consumer that holds derived
+    /// geometry. Anything hashed from the CONTENT — width, height, block count — is identical for every
+    /// generated world (the lattice is a fixed size), so a run that regenerates produces the same hash and
+    /// a cached mesh survives forever: the map then draws the FIRST world for the rest of the session.
+    /// </summary>
+    public int Version { get; private set; }
+
     private TileGridComponent? _builtFor;
     private int _builtCellCount;
 
@@ -99,6 +107,7 @@ public sealed class WorldMapData
 
     private void Build(TileGridComponent grid, Vector2 anchor)
     {
+        Version++;   // before the early-out, so "the world became empty" invalidates caches too
         if (grid.Cells.Count == 0)
         {
             Width = Height = 0;

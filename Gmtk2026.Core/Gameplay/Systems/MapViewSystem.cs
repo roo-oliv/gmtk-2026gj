@@ -10,6 +10,7 @@ using MonoDreams.Component.Draw;
 using MonoDreams.Component.Level;
 using MonoDreams.Draw;
 using MonoDreams.State;
+using MonoGame.Extended.BitmapFonts;
 
 namespace Gmtk2026.Gameplay.Systems;
 
@@ -43,6 +44,14 @@ namespace Gmtk2026.Gameplay.Systems;
 /// menu is up, so nothing can move behind the map you are reading. Hiding is done by dropping the vertex
 /// array — <c>MasterRenderSystem</c> skips a mesh whose data is invalid — rather than by recolouring
 /// thousands of vertices to transparent.</para>
+///
+/// <para><b>The legend is a picture of the map, not a description of it.</b> Each entry's swatch is the
+/// SAME quad the map draws for that thing — same <c>Palette</c> colour, same <see cref="MapMarkers"/>
+/// size, and the YOU swatch blinks on the player dot's own phase — because a legend drawn at a
+/// convenient uniform size teaches the wrong thing: the whole reason enemies are 2px and chests 5px is
+/// that a chest matters more, and a key that flattens them tells you those specks are something else.
+/// The swatches therefore ride in the MARKER mesh rather than one of their own, so they are built by the
+/// same code, from the same constants, and cannot drift from the dots they explain.</para>
 /// </summary>
 public sealed class MapViewSystem : ISystem<GameState>
 {
@@ -59,15 +68,58 @@ public sealed class MapViewSystem : ISystem<GameState>
     /// small, and it costs a colour swap rather than any extra geometry.</summary>
     private const float PlayerBlinkRate = 2.6f;
 
+    /// <summary>The legend's row along the BOTTOM of the panel body, and the gap between it and the map.
+    /// The map is fitted into the body MINUS both, so overlap is impossible by construction rather than by
+    /// a margin that happens to be big enough for today's world — and it costs nothing here, because a
+    /// 440x~190-block world is width-limited in this panel and was already leaving that band empty.</summary>
+    private const int LegendRowHeight = 22;
+    private const int LegendGap = 12;
+    private const int LegendCentreY = MenuOverlaySystem.BodyBottom - LegendRowHeight / 2;
+    private const int MapBottom = MenuOverlaySystem.BodyBottom - LegendRowHeight - LegendGap;
+
+    /// <summary>A fixed cell every swatch is centred in, so a 2px enemy speck and a 7px exit dot still
+    /// leave their labels on one baseline — the swatches differ in size on purpose, the LAYOUT must not.
+    /// Then the gap to the label, and the gap between entries (wide enough that a swatch reads as
+    /// belonging to the word on its right, never to the one on its left).</summary>
+    private const int SwatchCell = 12;
+    private const int SwatchGap = 8;
+    private const int EntryGap = 38;
+
+    /// <summary>Over the marker mesh, under the tab strip (0.992) — and far above the gameplay HUD's 0.96,
+    /// which is the floor everything in the menu has to clear or the coin counter paints through it.</summary>
+    private const float LegendTextDepth = MenuOverlaySystem.PageDepth + 0.006f;
+
+    /// <summary>What the map draws, in the order the eye should meet it: the two things worth walking to,
+    /// then the thing to avoid, then yourself. Colour and size are READ from the same constants the markers
+    /// use — never restated — so a change to either shows up in both places at once.</summary>
+    private static readonly (string Label, Color Color, int Size)[] LegendEntries =
+    [
+        ("CHEST", Palette.MapChest, MapMarkers.Chest),
+        ("NECROMANCER", Palette.MapExit, MapMarkers.Exit),
+        ("ENEMY", Palette.MapEnemy, MapMarkers.Enemy),
+        ("YOU", Palette.MapPlayer, MapMarkers.Player),
+    ];
+
+    private readonly World _world;
     private readonly PauseGate _pause;
     private readonly EntitySet _grids;
     private readonly EntitySet _enemies;
     private readonly EntitySet _chests;
     private readonly EntitySet _goals;
     private readonly EntitySet _players;
+    private readonly EntitySet _texts;
 
     private readonly Entity _terrain;
     private readonly Entity _markers;
+
+    // The legend: four POOLED label entities, created once with the row's measured layout and thereafter
+    // only re-tinted (creating text per frame would churn the draw set for a caption that never changes),
+    // plus the x of each swatch so BuildMarkers can put the quads back in the same places.
+    private readonly BitmapFont? _font;
+    private readonly Entity[] _labels = new Entity[LegendEntries.Length];
+    private readonly float[] _swatchCentreX = new float[LegendEntries.Length];
+    private bool _legendReady;
+    private int _legendPlayerVertexStart = -1;
 
     // The built geometry, held so hiding can drop it from the DrawComponent and put it back unchanged.
     private VertexPositionColor[]? _terrainVertices;
@@ -87,22 +139,23 @@ public sealed class MapViewSystem : ISystem<GameState>
 
     public bool IsEnabled { get; set; } = true;
 
-    public MapViewSystem(World world, PauseGate pause, WorldMapData map)
+    public MapViewSystem(World world, PauseGate pause, WorldMapData map, BitmapFont? font = null)
     {
+        _world = world;
         _pause = pause;
         _map = map;
+        _font = font;
         _grids = world.GetEntities().With<TileGridComponent>().With<TransformComponent>().AsSet();
         _enemies = world.GetEntities().With<EnemyComponent>().With<TransformComponent>().AsSet();
         _chests = world.GetEntities().With<ChestComponent>().With<TransformComponent>().AsSet();
-        _goals = world.GetEntities().With<GoalComponent>().With<TransformComponent>().AsSet();
+        // The objective dot is the NECROMANCER: the touchable exit is gone, and he stands on the cell
+        // it used to occupy, so the map keeps pointing at the thing that ends the world.
+        _goals = world.GetEntities().With<NecromancerComponent>().With<TransformComponent>().AsSet();
         _players = world.GetEntities().With<PlayerStateComponent>().With<TransformComponent>().AsSet();
+        _texts = world.GetEntities().With<DynamicTextComponent>().AsSet();
 
         _terrain = MeshEntity(world, "MapTerrain", MenuOverlaySystem.PageDepth);
         _markers = MeshEntity(world, "MapMarkers", MenuOverlaySystem.PageDepth + 0.005f);
-
-        // NO LEGEND. The dots explain themselves once they are the only things on a quiet map — a gold
-        // dot on a chest and a blinking dot where you are stopped needing a caption, and the caption was
-        // costing a line of the panel plus a font dependency this system no longer has.
     }
 
     public void Update(GameState state)
@@ -114,12 +167,16 @@ public sealed class MapViewSystem : ISystem<GameState>
         {
             Hide(_terrain);
             Hide(_markers);
+            TintLabels(Color.Transparent);
             _markersBuilt = false;
             return;
         }
 
         EnsureTerrain();
         if (_terrainVertices == null) return;   // no grid in the world — nothing to map
+
+        EnsureLegend();
+        TintLabels(Palette.MenuText);
 
         if (!_markersBuilt)
         {
@@ -145,9 +202,11 @@ public sealed class MapViewSystem : ISystem<GameState>
             return;
         }
 
-        var stamp = _map.Width * 397 ^ _map.Height ^ _map.Blocks.Length;
-        if (stamp == _builtForWorld && _terrainVertices != null) return;
-        _builtForWorld = stamp;
+        // Keyed on the reduction's VERSION, never on its dimensions: every generated world is the same
+        // lattice size, so a hash of width/height/block-count is identical run after run and the mesh
+        // cached for world 1 would be drawn for world 2 forever.
+        if (_map.Version == _builtForWorld && _terrainVertices != null) return;
+        _builtForWorld = _map.Version;
         BuildTerrain();
     }
 
@@ -159,7 +218,7 @@ public sealed class MapViewSystem : ISystem<GameState>
         // Fit the whole world into the panel body, uniformly so the layout is not distorted, then centre
         // what is left over.
         var bodyW = MenuOverlaySystem.BodyRight - MenuOverlaySystem.BodyLeft;
-        var bodyH = MenuOverlaySystem.BodyBottom - MenuOverlaySystem.BodyTop;
+        var bodyH = MapBottom - MenuOverlaySystem.BodyTop;   // the legend's band is not the map's to use
         var scale = MathF.Min((float)bodyW / bw, (float)bodyH / bh);
         _mapOrigin = new Vector2(
             MenuOverlaySystem.BodyLeft + (bodyW - bw * scale) * 0.5f,
@@ -217,7 +276,14 @@ public sealed class MapViewSystem : ISystem<GameState>
         // Order matters only for overlap: the player is drawn last so it is never hidden under a dot
         // for something standing on top of it.
         foreach (var chest in _chests.GetEntities())
+        {
+            // An emptied chest is not a destination. Tested HERE rather than in the set's predicate:
+            // ChestSystem flips Opened through the component instance, and DefaultEcs only re-evaluates a
+            // With(predicate) on Set — the set would keep handing back a chest that is already spent.
+            // Same test, same reason, as MiniMapSystem, so the two maps cannot disagree.
+            if (chest.Get<ChestComponent>().Opened) continue;
             AddMarker(vertices, indices, chest, Palette.MapChest, MapMarkers.Chest);
+        }
         foreach (var goal in _goals.GetEntities())
             AddMarker(vertices, indices, goal, Palette.MapExit, MapMarkers.Exit);
         foreach (var enemy in _enemies.GetEntities())
@@ -231,8 +297,106 @@ public sealed class MapViewSystem : ISystem<GameState>
             AddMarker(vertices, indices, player, Palette.MapPlayer, MapMarkers.Player);
         }
 
+        AddLegendSwatches(vertices, indices);
+
         _markerVertices = vertices.Count > 0 ? vertices.ToArray() : null;
         _markerIndices = indices.Count > 0 ? indices.ToArray() : null;
+    }
+
+    /// <summary>
+    /// The legend's swatches, appended to the marker mesh so they are the same four vertices in the same
+    /// colours as the dots they stand for — a legend that built its own quads from its own numbers would be
+    /// a second definition of what a chest looks like, and the two would part company on the first tweak.
+    /// </summary>
+    private void AddLegendSwatches(List<VertexPositionColor> vertices, List<int> indices)
+    {
+        _legendPlayerVertexStart = -1;
+        if (!_legendReady) return;
+
+        for (var i = 0; i < LegendEntries.Length; i++)
+        {
+            var (_, color, size) = LegendEntries[i];
+            // The player's swatch is remembered like the map's own dot: the blink recolours both, or the key
+            // would show a steady white square beside a dot that is white only half the time.
+            if (color == Palette.MapPlayer) _legendPlayerVertexStart = vertices.Count;
+            AddDot(vertices, indices, new Vector2(_swatchCentreX[i], LegendCentreY), color, size);
+        }
+    }
+
+    /// <summary>
+    /// Lays the legend out and creates its labels, ONCE. Not in the constructor: the row is centred off
+    /// MEASURED widths (PixelOperator8 is proportional — counting characters drifts the row off centre the
+    /// moment a word changes), and the font may have to be borrowed from entities the shell has created by
+    /// the time the page is first opened.
+    /// </summary>
+    private void EnsureLegend()
+    {
+        if (_legendReady) return;
+        var font = ResolveFont();
+        if (font == null) return;   // no face, no labels — the map is exactly what it was before
+
+        const float scale = MenuOverlaySystem.BodyTextScale;
+        var widths = new float[LegendEntries.Length];
+        float total = EntryGap * (LegendEntries.Length - 1);
+        for (var i = 0; i < LegendEntries.Length; i++)
+        {
+            widths[i] = font.MeasureString(LegendEntries[i].Label).Width * scale;
+            total += SwatchCell + SwatchGap + widths[i];
+        }
+
+        // Centred under a map that is itself centred, so the two share one axis rather than each having
+        // their own.
+        var x = MenuOverlaySystem.BodyLeft
+                + (MenuOverlaySystem.BodyRight - MenuOverlaySystem.BodyLeft - total) * 0.5f;
+        var top = MathF.Round(LegendCentreY - font.LineHeight * scale * 0.5f);
+
+        for (var i = 0; i < LegendEntries.Length; i++)
+        {
+            _swatchCentreX[i] = MathF.Round(x + SwatchCell * 0.5f);
+            _labels[i] = Text(_world, new Vector2(MathF.Round(x + SwatchCell + SwatchGap), top),
+                LegendEntries[i].Label, scale, font);
+            x += SwatchCell + SwatchGap + widths[i] + EntryGap;
+        }
+
+        _legendReady = true;
+        _markersBuilt = false;   // whatever was built a moment ago has no swatches in it
+    }
+
+    /// <summary>
+    /// The face the labels are drawn in: the one handed to the constructor, or — since the screen builds
+    /// this system without one — the one the menu shell is already drawing its own chrome with. Borrowing
+    /// beats loading a second copy, and it guarantees the legend can never be a different type from the tab
+    /// strip above it. Resolved lazily, because those entities do not exist when this system is built.
+    /// </summary>
+    private BitmapFont? ResolveFont()
+    {
+        if (_font != null) return _font;
+
+        BitmapFont? fallback = null;
+        foreach (var entity in _texts.GetEntities())
+        {
+            var text = entity.Get<DynamicTextComponent>();
+            if (text.Font == null || text.Target != RenderTargetID.HUD) continue;
+            // EntityInfoComponent's single-argument form sets Type, not Name — the shell's text is
+            // "MenuTabLabel", "MenuControls" and so on.
+            if (entity.Has<EntityInfoComponent>() &&
+                entity.Get<EntityInfoComponent>().Type.StartsWith("Menu", StringComparison.Ordinal))
+                return text.Font;
+            fallback ??= text.Font;
+        }
+        return fallback;
+    }
+
+    /// <summary>Showing and hiding the labels is a colour, exactly as it is for every other menu text: the
+    /// entities live for the run and go transparent when the page is not up.</summary>
+    private void TintLabels(Color color)
+    {
+        if (!_legendReady) return;
+        foreach (var label in _labels)
+        {
+            ref var text = ref label.Get<DynamicTextComponent>();
+            text.Color = color;
+        }
     }
 
     /// <summary>Recolours the player's four vertices between white and the witch's own hat blue. Reads
@@ -240,10 +404,17 @@ public sealed class MapViewSystem : ISystem<GameState>
     /// the clock the engine hands every system.</summary>
     private void BlinkPlayer(float time)
     {
-        if (_playerVertexStart < 0 || _markerVertices == null) return;
+        if (_markerVertices == null) return;
         var on = (int)(time * PlayerBlinkRate) % 2 == 0;
         var color = on ? Palette.MapPlayer : Palette.MapPlayerBlink;
-        for (var i = _playerVertexStart; i < _playerVertexStart + 4 && i < _markerVertices.Length; i++)
+        Recolor(_playerVertexStart, color);
+        Recolor(_legendPlayerVertexStart, color);
+    }
+
+    private void Recolor(int start, Color color)
+    {
+        if (start < 0 || _markerVertices == null) return;
+        for (var i = start; i < start + 4 && i < _markerVertices.Length; i++)
             _markerVertices[i].Color = color;
     }
 
@@ -251,11 +422,22 @@ public sealed class MapViewSystem : ISystem<GameState>
         Color color, int size)
     {
         if (vertices.Count + 4 > MaxVertices) return;
-        var map = ToMap(entity.Get<TransformComponent>().WorldPosition);
-        var half = size * 0.5f;
-        AddQuad(vertices, indices,
-            MathF.Round(map.X - half), MathF.Round(map.Y - half),
-            MathF.Round(map.X + half), MathF.Round(map.Y + half), color);
+        AddDot(vertices, indices, ToMap(entity.Get<TransformComponent>().WorldPosition), color, size);
+    }
+
+    /// <summary>
+    /// One dot, EXACTLY <paramref name="size"/> pixels square. The corner is snapped and the far edge
+    /// derived from it, never snapped independently: rounding both ends of a centre ± half-size makes the
+    /// size depend on where the dot landed — .NET rounds .5 to EVEN, so a 7px exit dot came out 6px on an
+    /// odd centre and 8px on an even one. The legend is drawn with this too, which is what lets it promise
+    /// that its swatch is the same dot rather than something the same colour.
+    /// </summary>
+    private static void AddDot(List<VertexPositionColor> vertices, List<int> indices, Vector2 centre,
+        Color color, int size)
+    {
+        var left = MathF.Round(centre.X - size * 0.5f);
+        var top = MathF.Round(centre.Y - size * 0.5f);
+        AddQuad(vertices, indices, left, top, left + size, top + size, color);
     }
 
     /// <summary>World pixels to map pixels, using the transform fixed when the terrain was built.</summary>
@@ -292,6 +474,30 @@ public sealed class MapViewSystem : ISystem<GameState>
         return entity;
     }
 
+    /// <summary>A legend label. Text is the one thing that cannot join a mesh, so each is its own entity —
+    /// and unlike the chrome quads around it, text DOES need a transform (that is where
+    /// <c>TextPrepSystem</c> reads its position) and a <c>VisibleComponent</c> (the render pass filters on
+    /// it, and nothing else will add it here).</summary>
+    private static Entity Text(World world, Vector2 position, string content, float scale, BitmapFont font)
+    {
+        var entity = world.CreateEntity();
+        entity.Set(new EntityInfoComponent("MapLegendLabel"));
+        entity.Set(new TransformComponent(position));
+        entity.Set(new DynamicTextComponent
+        {
+            Target = RenderTargetID.HUD,
+            LayerDepth = LegendTextDepth,
+            TextContent = content,
+            Font = font,
+            Color = Color.Transparent,   // shown by the first Update that finds the page open
+            Scale = scale,
+            IsRevealed = true,
+            VisibleCharacterCount = int.MaxValue,
+        });
+        entity.Set<VisibleComponent>();
+        return entity;
+    }
+
     /// <summary>Hiding drops the geometry: <c>MasterRenderSystem</c> skips a mesh whose data is not
     /// valid, which costs one reference write instead of recolouring every vertex.</summary>
     private static void Hide(Entity entity)
@@ -315,5 +521,6 @@ public sealed class MapViewSystem : ISystem<GameState>
         _chests.Dispose();
         _goals.Dispose();
         _players.Dispose();
+        _texts.Dispose();
     }
 }

@@ -102,6 +102,81 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   `MONODREAMS_WORLD_MAP=1` — read a seed's level design without playing it. `MONODREAMS_SCENE=<id>`
   boots an authored `.mdscene` instead (the `proto` arena still plays and edits); generated entities
   carry `SceneObjectComponent`, so the editor can Save a layout it likes into a real level.
+- **The Necromancer STANDS ON THE EXIT, and that is a reachability decision.** He began in the BOSS room,
+  which nothing guarantees you can reach: measured over 30 seeds once `VerifyTutorial` started checking him,
+  **he was unreachable on 10 of them** — a third of runs unwinnable, silently. The exit is the one cell the
+  repair machinery actively works for (`VerifyAndRepair` slides it within its room, forces passages into
+  stranded rooms, and as a last resort moves it to the farthest reachable room), so standing him there
+  inherits all of it. It also collapsed two objectives into one: touching the exit used to bank the clock as
+  a bonus for the next world, and a world with both a boss and a finish line asks the player which is the
+  point. `WorldMarkerKind.Exit` now builds NO entity — it survives purely as the generator's repair target.
+- **The tutorial shaft aims at a room's FLOOR, not at open space.** The old rule — rise until every column of
+  the opening is open — sounds like "until you break into a room" and is not: when the ten columns straddle a
+  bottom room's WALL, that row is never fully open, the scan sails past the room and stops at the floor of
+  the one ABOVE, so the player emerges a storey too high in mid-world. `FindBottomRoomFloor` looks for a run
+  of standable cells (open, solid directly beneath) in the lowest band of rooms, nearest the world centre,
+  which enforces the invariant for free: the entrance can never be above the lowest rooms' ground because it
+  IS one of their grounds.
+- **THE REPAIR PASS MUST KNOW ABOUT THE PLATE, and this was the single biggest correctness bug in the
+  generator.** `VerifyAndRepair` BFSes from the player's spawn to find stranded rooms and cut passages into
+  them — but the spawn is now in the tutorial, the exit plate is a COLLIDER the grid cannot represent, and
+  the shaft punches a hole through the room floor to reach it. So the BFS reached about **271 cells** (the
+  tutorial and nothing else), concluded nearly every room in the world was stranded, had no reachable anchor
+  to cut passages FROM, and did nothing. Seeding it from the plate as well — with that one row treated as
+  solid, which is exactly what the player experiences — is the whole fix. Measured over 46 seeds, before and
+  after: **the exit went from unreachable-or-relocated on a large minority of seeds to reachable on 30/30**,
+  and the unreachable Necromancer from **10 in 30 to 0** — so every run is now completable. STRANDED ROOMS
+  ARE NOT FIXED: 21 seeds in 30 still cut off between 1 and 6 rooms, whose chests can never be collected,
+  because `ForceConnect` only anchors on lattice-ADJACENT rooms and a cluster stranded together has no
+  reachable neighbour to cut in from. `PlateAware` is shared by the repair and the check so the two cannot
+  disagree about what the world looks like.
+- **`VerifyTutorial` runs TWO BFS passes, and the second one exists because the plate is invisible.** The exit
+  plate is a collider, and the shaft punches a hole through the room floor to reach it — so read off the raw
+  grid the world looks like a gap she falls straight back through, which reported two seeds in thirty as
+  unwinnable that play perfectly. The second pass starts from the plate with that one row treated as SOLID,
+  which is exactly what happens in play. It cannot be folded into the first: those same cells must stay
+  PASSABLE for the climb that got her there.
+- **The NECROMANCER is the world's exit condition** (`NecromancerSystem`, `NecromancerSprites`,
+  `NecromancerComponent`) — one per world, standing on the boss room's floor, and **deliberately not an
+  `EnemyComponent`**. He does not patrol, chase, sleep outside the activation radius, or get culled by the
+  countdown he is the one casting, and his health is two orders off a skeleton's; every one of those would
+  have become an "unless it is the boss" branch in the busiest code in the game. He therefore has his own
+  component, his own system, and a hook of his own in `AttackSystem` (`DamageBossIn`) — a hit on him pays no
+  coins and leaves no body, and what it really buys is resetting his regeneration clock. Contact damage IS
+  shared: `EnemyContactSystem.Hurts` accepts either component and reads the damage off whichever, so walking
+  into a boss feels exactly like walking into a skeleton, only bigger. He wears the SPELLCAST strip for the
+  whole fight rather than an idle, because the thing he is doing to the world and the thing he is doing to
+  the player are the same act. **Five seconds unharmed and he heals** (`RegenPerSecond`), which is what stops
+  the fight being winnable by hitting him once every twenty seconds from total safety.
+- **`BossState.InRange` is ONE answer to three questions** — is the lifebar up, is the battle music playing,
+  are his flame patterns running. Computed once in `NecromancerSystem` against `RangeToSee` (260px, a bit over
+  one 427px view) so the three can never disagree about whether a fight is happening. The lifebar itself is
+  three tinted quads in WORLD space following him (the chest balloon's rule: it belongs to him, so the camera
+  should carry it), built once and repositioned — never rebuilt per frame — and snapped to whole pixels like
+  everything else.
+- **His attacks are TELEGRAPHED, and the telegraph is the fairness** (`NecromancerAttackSystem`,
+  `BossFireSprites`). Two patterns — a ring of six flames orbiting him at 40px (just outside a forward
+  swing's reach, so the ring IS what stands between her and sword range) and aimed volleys that fly slower
+  than she runs. Every flame appears first as the WHITE flame for 0.5s, dealing nothing, in exactly the place
+  the purple one will occupy, and becomes purple in place: ONE entity changing state, because spawning a
+  replacement is how a telegraph ends up a pixel out and stops being a promise. The swap must set
+  `SpriteAnimationComponent.FrameIndex = -1` — `ApplyFrame` only runs when the resolved index CHANGES, and
+  since both strips are 8px cells in a row the index often resolves the same on both, which would leave a
+  flame drawing white while already damaging. Flames carry NO collider: giving them one on the Enemy layer
+  would make them enemies to the sword, the minimap and the countdown cull, so the overlap test is done in
+  the system and it publishes the same `PlayerDamaged` everything else does.
+- **A one-way plate's collider is dropped by half its thickness** so its TOP FACE is flush with the surface
+  line, not centred on it. Centred, the plate stood 1.3px proud of the floor either side of it and reads as a
+  WALL: walking right, she was stopped dead at the left lip of the attack-down pit and could not finish the
+  tutorial without jumping. Verified by walking the course with no jumps past the step — she now crosses the
+  lid grounded and unbroken.
+- **A run is a LADDER of worlds** (`WorldProgress`): beating him regenerates everything one world deeper,
+  keeping her items and multipliers. The dials compound (`Index` as the exponent, the same shape as her own
+  item stacking, which is what keeps the two in a conversation) and are deliberately lopsided — count x1.1,
+  strength x1.2, **health x1.3**. Health climbs fastest because damage is the stat her items answer most
+  directly; without an enemy pool growing faster than linearly, world three is easier than world one.
+  `HealGateArmed` is world 0 only — by world two she has demonstrably healed, and a wall repeating a lesson
+  she has passed is just a wall.
 - **A layout is PROVEN, not eyeballed — two checks, both cheap enough to run every generate.**
   `JumpReachability` simulates the real controller arc (jump speed / var-jump / gravity / run at the
   game's own 60Hz step, sweeping the body box) and BFSes standable cells: "the space is connected" and
@@ -148,7 +223,7 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   enemy cell is 32) and the camera magnifies everything by `GameplayLayers.CameraZoom` (**3** — the view
   is 427x240 world px, so sprites read big and you see less of the room), so one art pixel is exactly 3
   screen pixels — in the world AND in the HUD, where art is drawn at `GameplayLayers.HudPixelScale`
-  to match (the life meter's 8px flame is 24px on the HUD target, the same size as the identical flame
+  to match (the flame row's 8px flame is 24px on the HUD target, the same size as the identical flame
   lying on the ground; it used to be drawn at 4x while the world ran at 2x). **The two constants move
   together**; the enemy chase radius is sized against the view too, so it moves with them. Scale is only half
   of it: sprite positions AND the camera snap to whole world pixels
@@ -226,13 +301,198 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   inside the crop, so it is a handful of quads rather than the world's ~300. **`WorldMapData` owns the
   reduction for both views**: reducing 113k cells is the expensive part, and deriving it twice would also
   let the two maps disagree about whether a corridor is open.
-- **The HUD is the coin number, the coin, the fires and the clock — nothing else.** The counter dropped the
+- **HP is HEARTS; flames are what BUY hearts back.** Two separate pools, drawn as two top-left rows —
+  hearts above flames, the thing you protect over the thing you spend on it. Damage takes a whole heart
+  (`HealthComponent`, max 5); a kill sheds a blue flame that lands in the carried stock
+  (`PlayerLoadoutComponent.Flames`, max 5) instead of healing on contact, and **holding H** burns
+  `PlayerTuning.FlamesPerHeart` (4) of them at one per `FlameConsumeSeconds` (0.3s) to restore one heart
+  (`FlameHealSystem`). **A flame is paid at the END of its window, not the start** — that one choice is
+  what makes releasing mid-burn keep the blinking flame while the fully-burnt ones are lost, so an
+  abandoned heal costs exactly what it ate. Every refusal is still an answer: at full hearts all hearts
+  blink, and with fewer than 4 flames the empty slots still needed blink instead (which is also what stops
+  a 3-flame hold quietly eating all 3). The guard for that has to count flames ALREADY burnt toward the
+  current heart — testing the stock alone aborts every heal at its third flame and eats two for nothing.
+  Empty flame slots draw the RED fire at full brightness (`FireSprites.RedKey`, which had been unused since
+  the meter dropped half-lives), not a dimmed blue ghost; a missing heart is the heart strip's frame 0
+  re-tinted AND stopped, because a dim heart that kept beating would read as alive. `heart.png` is 6 frames
+  whose rhythm lives in the DURATIONS (frame 0 holds 6x the base, frame 3 holds 3x), and live hearts beat in
+  UNISON — one heartbeat shown five times, where the flames are phase-offset to look like separate flames.
+  **H therefore no longer opens the Controls page; that moved to K.**
+- **The two rows shake on DIFFERENT AXES, and that is the point.** Hearts nod vertically, flames judder
+  horizontally, so the two refusals are distinguishable without reading which row moved — "you are already
+  full" and "you cannot afford it" were otherwise the same animation twice. A refused heal shakes the whole
+  PRICE (slots 0..`FlamesPerHeart-1`, the flames held plus the blinking empties) while blinking only the
+  slots still missing: blink says "two more", shake says "this is what it costs". The working case
+  (`Consuming`) never shakes — jittering it would read as a complaint. Offsets are a sine **quantised to
+  whole ART pixels** (±1 art pixel = ±3 screen px at `HudPixelScale` 3), because an unquantised shake slides
+  a third of a pixel at a time and breaks the one-pixel-size rule; the shake period (0.11s) is deliberately
+  off the blink's (0.15s) so the two read as agitation rather than one effect pulsing. Every icon is placed
+  every frame, which is what returns a shaken one to its row without anything remembering it moved.
+- **A collected flame is CREDITED ON ARRIVAL, not on contact** (`FlameFlightSystem`) — the same rule as the
+  coin flight. Touching a blue fire publishes `FlameCollected` and throws eight blue specks (the art's own
+  two blues, sampled from `blue_fire.png`) from the pickup point to the slot it will light; the stock goes up
+  when the LAST speck lands, so the row lighting up is the end of the animation. Two consequences that are
+  load-bearing: flames still in the air are counted against the cap
+  (`PlayerLoadoutComponent.FlamesInFlight`), or a player standing in a pile of fires collects past the cap
+  and the surplus lands on a slot that does not exist; and the flight aims at the slot's RESTING centre
+  (published once via `HudAnchors.FlameSlots`), so a landing speck is not chasing the horizontal judder. The
+  world→HUD conversion happens once at launch through the camera's own view matrix, and the specks carry
+  `VisibleComponent` + `CullingExemptComponent` themselves — culling reads world bounds and would strip a
+  screen-space sprite.
+- **ITEMS are Risk of Rain 2-shaped: one stat each, and copies COMPOUND** (`Items`, `ItemStat`,
+  `PlayerLoadoutComponent.Recompute`). 23 items over tiers E..S, each raising exactly one of nine stats —
+  a tooltip you read at a glance beats a build needing a spreadsheet, and the depth comes from stacking.
+  **Multiplicative where it compounds, flat where it cannot**: continuous stats stack as `Π(1+magnitude)`
+  (five +12% items = x1.76, verified), but hearts and flame slots are WHOLE ICONS in a row so they add, and
+  crit CHANCE is additive and clamped at 100% because a compounding probability never reaches certainty.
+  `PlayerStatsSystem` is the only thing that needs to be a system: it pushes the two INTEGER pools onto the
+  components that own them, GRANTING a max-heart gain (an upgrade whose new slot arrives empty is homework,
+  not a reward) and only CLAMPING on loss. Crit rolls ONCE PER SWING, not per enemy — a wide slash would
+  otherwise be a per-target lottery worth more than its stated chance. Coin gain CARRIES its fraction, or
+  every multiplier under x1.5 would truncate to nothing on a one-coin enemy.
+- **A new item ANSWERS ITSELF** (`ItemGranted`, published by both grant sites): the panel opens unbidden, so it
+  owes her "what did I get?" — that slot blinks and its tooltip is already open, and hovering any OTHER slot
+  retires the forced one (a hovered slot always wins, or pointing elsewhere would feel broken). Held by NAME,
+  not by slot index, because duplicates stack and a re-layout would drift an index. Cleared when she is back in
+  the game (`!PauseGate.Frozen`) and NOT merely when the page is hidden: a chest grant arrives during the unlock
+  CEREMONY, which is frozen with no panel up, so clearing on "not open" threw the highlight away in exactly the
+  gap it was waiting out. A dropped-item pickup also has to set `PauseGate.Tab` — the gate defaults to Map and
+  remembers the last page, so "auto-open the inventory" was opening the MAP.
+- **The inventory is a GRID with a tooltip and a discard prompt** (`InventoryMenuSystem`): duplicates stack
+  into one slot with a count, because nine identical rows tell you nothing and stop being readable exactly
+  when the build gets interesting. All of it — slots, icons, tooltip, prompt — is ONE mesh of quads, so a full
+  grid costs one draw; text cannot join a mesh, so labels are POOLED entities repositioned rather than
+  created. Icons are `ItemIcons`: **8x8 pixel GRIDS authored as strings**, one quad per filled cell, keyed by
+  STAT rather than by item so shape says what it does and tier colour says how much — and no art files.
+  Cell size floors to whole pixels so an icon never lands off-grid. **Esc is NOT the prompt's cancel**: the
+  shell owns Esc and runs first, so it would close the whole menu; cancel is a button and clicking off the
+  prompt also cancels.
+- **ONE-WAY platforms are a FILTER, not a shape** (`CollisionLayers.OneWay`,
+  `SolidCollisionResolutionSystem`). A contact on that layer resolves only when the body is falling AND its
+  feet are above the platform's top — velocity alone lets her catch the lip on the way up, position alone lets
+  a correction shove her up through it. Deciding it in the game's resolver keeps the engine ignorant of a game
+  rule. Enemies are not active on the layer, which is what makes the tutorial's ceiling a door for her and a
+  wall for everything else.
+- **The tutorial is a COURSE in a band appended BELOW the finished world** (`TutorialRoom`, `TutorialLegend`,
+  `TutorialSignSystem`, `HealGateSystem`) — a hand-shaped room, grown downward so every marker, room and decor
+  already placed keeps its coordinates. `TutorialLegend.Entries` is the ONE authoring surface: each entry is a
+  STATION — caption, key cap glyphs, a `TutorialProp`, and a `Span` of floor — and the room's width is DERIVED
+  from the sum, ending just past the exit shaft (it used to span the whole world and leave 400 cells of empty
+  hall nobody walked through). Adding a station lengthens the room instead of crowding the others. The props:
+  a solid `JumpStep` that cannot be walked around, a `SkullPile` of six placed bodies, a `FloatingSkull` hung
+  where a forward swing misses and an up-slash reaches, and a `PitSkeleton` sealed in an OPEN pocket under a
+  one-way lid (open, because enemies draw in front of terrain — a buried one is drawn standing in the floor).
+  Its exit shaft is carved by SEARCHING upward for a cell the world already left open, never a fixed coordinate;
+  **the climb is ONE staircase stepping `LedgeRise` from the floor to the breakthrough**, and a step that lands
+  on the ceiling line is NUDGED clear rather than skipped — skipping leaves twice the rise, and 13 cells is
+  three more than the jump clears (a sealed box on every seed, the moment the room grew for the pit). Signs are
+  drawn as KEY CAPS rather than text saying the key, and one station can be DEMANDED (`TutorialSignNudge`): its
+  caption judders ±2 world px and its cap flashes. **Phase the judder off the wall clock, not off the nudge
+  timer** — the timer is re-armed every frame the demand stands, so it holds a constant offset and the sign just
+  looks misplaced.
+- **The heal gate is the one lesson with a wall** (`HealGateSystem`): a dashed red line she cannot pass until
+  she has bought a heart back. Dashed rather than solid so it reads as a rule of the tutorial and not as
+  geometry; touching it NUDGES the HOLD-TO-HEAL sign instead of explaining itself, because the answer is written
+  two paces back. Only `FlamesSettled(Fulfilled: true)` opens it — an abandoned heal spends the flames and buys
+  nothing — plus full hearts, since a wall demanding a heal she cannot perform has no answer. And **the tutorial
+  cannot be failed**: if the room runs dry while she still cannot afford a heart, the flames are laid out again
+  where they were. "Can she afford it" is THREE numbers — held, in flight, and already burnt toward the heart in
+  progress — and leaving the third out fires a restock 0.3s into every legitimate heal, the same escrow trap
+  `FlameHealSystem`'s own guard documents. She starts one heart down with an EMPTY stock and the room lays out
+  exactly `FlamesPerHeart` flames; `RunFlowSystem` reproduces that start rather than a full heal.
+- **Tutorial props are published AFTER the rebuild's `RunReset`** (`WorldGenSystem._tutorialProps`), and that
+  ordering is not cosmetic. The systems that own flames and bodies sweep everything they own on a reset, on
+  their NEXT update rather than inside the publish — so placing props before the reset built the room and had it
+  swept away one frame later, on every run after the first. Same shape as the bug that ate the signs (whose fix
+  was to clear on `request.Index == 0`, i.e. tied to REBUILDING, not to the reset message). A placed body also
+  carries NO `DebrisComponent`: the level already knows where its floor is, the component is what the sweep
+  collects, and componentless-and-landed is exactly what `AttackSystem.SmashCorpsesIn` treats as smashable.
+- **The tutorial is carved BEFORE the reachability checks, and `HandBuiltFromRow` protects it from them.**
+  Carving last sounded right — the room breaks the placement rules on purpose — but carving DELETES the
+  generator's spawn and installs its own, and she leaves through a shaft at the world's CENTRE rather than the
+  bottom-left corner the generator spawns in. Every guarantee was therefore about a spawn the player never
+  starts from, and reachability is not symmetric: measured over 24 seeds, **the exit was unreachable on 13 of
+  them** and one opened into a 274-cell pocket. Verified from the real spawn, the existing repair machinery
+  fixes all of it — at the cost of relocating the exit on ~1 seed in 6 (logged as a warning; a shorter run
+  beats an unwinnable one). Two things had to be taught to keep off: `Cleanup`/`Carve`/`Paint` stop at
+  `HandBuiltFromRow` (Cleanup erodes any solid run under `MinSolidRun`, which is precisely what the shaft's
+  single-cell ledges are — it dissolved the whole staircase), and `Audit` stops there too, or the design reports
+  itself as six `thin` defects every seed. That row is the BREAKTHROUGH, not the band top, because the shaft's
+  upper ledges live in the world's own rows. `WorldGenerator.VerifyTutorial` is the check that found all of
+  this; re-run it (i.e. just generate) after touching any of the above.
+- **Healing is a COMMITMENT, enforced by three rules.** She must be STANDING ON GROUND (airborne is
+  silent, not a refusal — a beep on every jump with the key down would be noise, and the sparkle art is
+  drawn rising off a floor she is not on); she cannot run, jump or swing while flames go in
+  (`PlayerControlSystem` and `AttackSystem` gate on `HealFeedback.Consuming` — H takes precedence); and a
+  hit CANCELS it, latching via `HealLockedOut` until the key comes up, because a player who never releases
+  would otherwise resume the instant she lands. Two things that bite: the gates read `Consuming` and not
+  "is H down", or a REFUSED heal would freeze the player in place with no way out; and zeroing `vx` when
+  the lock engages is not cosmetic, because the run block that normally applies ground friction is the very
+  block being skipped — left alone she coasts across the room healing serenely. `FlameHealSystem` is
+  therefore registered **before** `control`, so the lock reads this frame's state rather than last
+  frame's and no heal leaks a frame of running.
+- **The heal effect anchors on its own BASE, not the cell centre** (`WitchSprites.HealFx*`,
+  `Content/Art/Characters/witch-healing-fx.png`): 5 frames of 32x32 whose ink fills rows 25..31, so the
+  origin is `HealFxBaseRow - 9` — the art's ground line minus the collider's half-height, exactly the rule
+  the atlas origins use (`FeetRow + 1 - 9`). Centring the CELL instead was the first attempt and visibly
+  wrong: it put the ink at +9..+16 from her transform while her feet are at +9, so the whole effect sat in
+  the 7px BELOW her boots and read as something lying on the floor in front of her. Verified by measuring a
+  screenshot: the ink's bottom edge now lands on y 386 with her feet at 387 (it was 387..407 before). One
+  long-lived entity made transparent between heals, like the slash effect, at depth 0.69 just under her.
+- **A flame burned toward an unfinished heart is GREEN, not red** (`FireSprites.Flame` — three states now,
+  `green_fire.png`, 8 frames in the healing sparkles' own palette). Green is ESCROW: spent as far as the heal
+  is concerned, but nothing has been bought with it until the fourth one lands, so it can be neither carried
+  nor empty. The row derives the band as `[Flames, Flames + FlamesBurned)` — flames leave from the RIGHT of
+  the lit run, so the slot that just went out is the one nearest the empties — which means it needs no
+  message to repaint. What DOES need a message is the settling: `FlamesSettled` carries which slots were
+  green, published **before** `FlamesBurned` is zeroed, because one frame later that count is gone and
+  nothing could know. A fulfilled heal answers it with rising green embers, one `ParticleBurst` per slot on
+  the HUD target with a NEGATIVE `GravityScale`; an abandoned one is deliberately silent, since its flames
+  are just as gone but nothing was bought and sparks would celebrate a loss.
+- **`ParticleBurst` takes a render TARGET**, so a burst can belong to a widget instead of the world — same
+  specks, same update, screen-space position. HUD specks get `VisibleComponent` + `CullingExemptComponent`
+  from the system, because culling derives visibility from WORLD bounds and would strip them. Adding a field
+  beat writing a second particle system, the same call the `Along` line mode made.
+- **A refusal is a STATE, so its sound rides an EDGE** (`HealDenied`, answered by `heal-denied`). Hold H
+  with two flames and "not enough" is true every frame for as long as you hold, so `FlameHealSystem`
+  publishes only on the transition into the refusal — a listener driven by the state would beep sixty times
+  a second. Two refinements that matter: only the not-enough-flames refusal sounds (full hearts already
+  answers by shaking every heart, and beeping at "you are perfectly healthy" scolds the player for a key
+  press that had nothing to do), and a refusal arriving while a won heart is still flashing is SWALLOWED —
+  spend your last four flames, win the heart, keep holding, and the next frame is a legitimate "no flames
+  left" that would stack an error tone on the success and punish you for not releasing sooner.
+- **The heal has three sounds, and the LOOP is gated on `Consuming` alone.** `flame-collect` at contact,
+  `flame-ignite` per flame actually spent (`FlameConsumed` — never for one mid-burn when the key came up),
+  and `flame-burn` looping while flames are going in. That loop is **the only looping SFX in the game**, so
+  it is the only one on an `AudioSourceComponent` rather than a fire-and-forget `PlaySoundRequest`: a
+  one-shot has no handle to stop when the key comes up. It must stop on both refusals — a fire roaring
+  through "you are already full" tells the player the heal is working.
+- **Blinking something white needs a TEXTURE, not a tint** (`WhiteMask`). `SpriteInfoComponent.Color` is a
+  multiply tint, so it can only darken — there is no colour that makes a blue flame white. The row swaps the
+  icon's `SpriteSheet` to a runtime-derived white silhouette of the same strip and **leaves `AssetKey`
+  pointing at the real key**, which works because `SpriteAnimationSystem` only reassigns a sheet when the
+  KEY changes while always writing `Source`: the icon flashes white and goes on flickering through its own
+  frames. The mask detects straight vs premultiplied alpha rather than assuming (the same art arrives both
+  ways — the content pipeline premultiplies, the desktop `file:` loader does not), and getting that
+  backwards paints an opaque white block over the icon's transparent margin.
+- **The enemy counter WALKS, it never jumps** (`StatsHudSystem`). The displayed number is its own quantity
+  chasing the live one, one step per frame at 60/s — so a countdown cull of 166 bodies takes 2.75s of visibly
+  counting down rather than a cut, which is the only moment the sacrifice is legible as a sacrifice. Growth
+  SNAPS (enemies only appear when a world is built). The count is read from an `EntitySet` with the SAME
+  filter `WorldCycleSystem` culls from, so the readout cannot disagree with the system doing the killing. A
+  single kill flashes the number red for 0.18s; a CULL deliberately does not, or 2.7s of red would drown the
+  per-kill signal. The skull icon is 8 frames on a 32px cell whose ink is only 11x10 — lay out against
+  `SkullIconSprites.Ink`, never the cell, or the icon reserves 96 screen px for 30 px of skull.
+- **The countdown shows one decimal**, ceiling-rounded at tenth granularity so it can never read `0,0` while
+  the cycle still has time. The separator is whatever the machine's culture produces — deliberately not forced,
+  because the `x1,0` power readout beside it comes from the same formatting and the two must match.
+- **The HUD is the coin number, the coin, the two life rows and the clock — nothing else.** The counter dropped the
   word COINS (the icon says it) and the player's power multiplier (it belongs on the inventory page, beside
   the items causing it); the coin sits to the right of the number, re-placed off the font's measured width
   whenever the digit count changes. Note the coin's ORIGIN is its cell centre, so the offset carries half
   the coin's 6px ink as well as the gap — without that the coin sits flush against the last digit.
 - **The pause menu is a TABBED overlay** (`MenuOverlaySystem` owns the shell, `PauseGate` the state):
-  **Map** (M/P/Esc), **Inventory** (I), **Controls** (H), and Esc always closes; once open, arrow keys step between tabs and a click selects one. **Tab is deliberately unbound** — it is a browser shortcut that moves focus out of the canvas, so on the web build it would eject the player from the game. Every page has its
+  **Map** (M/P/Esc), **Inventory** (I), **Controls** (K — it was H until H became hold-to-heal), and Esc always closes; once open, arrow keys step between tabs and a click selects one. **Tab is deliberately unbound** — it is a browser shortcut that moves focus out of the canvas, so on the web build it would eject the player from the game. Every page has its
   own key, so the menu is never somewhere you arrive and then navigate — one key opens, switches, or
   closes by context. The shell owns the dimmer, the panel, the tab strip and the keys; each PAGE is owned
   by whoever owns its data (`MapViewSystem`, `InventoryMenuSystem`) and draws only while its tab is

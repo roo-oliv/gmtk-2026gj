@@ -33,6 +33,17 @@
 /processor:BitmapFontProcessor
 /build:Fonts/UAV-OSD-Sans-Mono-72-White-fnt.fnt
 
+#begin Art/Characters/witch-healing-fx.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/witch-healing-fx.png
+
 #begin Art/Characters/witch-attack-down.png
 /importer:TextureImporter
 /processor:TextureProcessor
@@ -91,6 +102,84 @@
 /processor:SoundEffectProcessor
 /processorParam:Quality=Best
 /build:Sounds/chest.wav
+
+#begin Sounds/chest-pay.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/chest-pay.wav
+
+#begin Sounds/chest-open.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/chest-open.wav
+
+# ---------------------------------------------------------------------------- music (Song, not SoundEffect)
+# Ambient tracks are Songs: OggImporter + SongProcessor produces a compressed .ogg the runtime STREAMS
+# through MediaPlayer, where SoundEffectProcessor would produce raw PCM at 5.76 MB per stereo minute —
+# 82.6 MB for these four, in a game whose whole web build is 19 MB. Sources are committed as .ogg for the
+# same reason (the WAVs are ~85 MB); SongProcessor re-encodes, so tools/clip-music.py bakes them well above
+# this output bitrate to keep the second generation clean. See Content/ATTRIBUTION.md.
+#begin Music/ambient-calm.ogg
+/importer:OggImporter
+/processor:SongProcessor
+/processorParam:Quality=Medium
+/build:Music/ambient-calm.ogg
+
+#begin Music/ambient-storm.ogg
+/importer:OggImporter
+/processor:SongProcessor
+/processorParam:Quality=Medium
+/build:Music/ambient-storm.ogg
+
+#begin Music/ambient-chaos.ogg
+/importer:OggImporter
+/processor:SongProcessor
+/processorParam:Quality=Medium
+/build:Music/ambient-chaos.ogg
+
+#begin Music/battle-necromancer.ogg
+/importer:OggImporter
+/processor:SongProcessor
+/processorParam:Quality=Medium
+/build:Music/battle-necromancer.ogg
+
+#begin Music/ambient-war.ogg
+/importer:OggImporter
+/processor:SongProcessor
+/processorParam:Quality=Medium
+/build:Music/ambient-war.ogg
+
+#begin Sounds/flame-ignite.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/flame-ignite.wav
+
+#begin Sounds/flame-burn.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/flame-burn.wav
+
+#begin Sounds/flame-collect.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/flame-collect.wav
+
+#begin Sounds/heal-denied.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/heal-denied.wav
+
+#begin Sounds/heal-success.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/heal-success.wav
 
 #begin Sounds/swing.wav
 /importer:WavImporter
@@ -434,6 +523,83 @@
 /processorParam:MakeSquare=False
 /processorParam:TextureFormat=Color
 /build:Art/HUD/blue_fire.png
+
+#begin Art/HUD/green_fire.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/HUD/green_fire.png
+
+#begin Art/HUD/heart.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/HUD/heart.png
+
+#begin Art/Characters/necromancer_idle.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/necromancer_idle.png
+
+#begin Art/Characters/necromancer_spellcasting.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/necromancer_spellcasting.png
+
+#begin Art/Characters/purple_fire.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/purple_fire.png
+
+#begin Art/Characters/white_flame.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/white_flame.png
+
+#begin Art/HUD/skull_icon.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/HUD/skull_icon.png
 
 #begin Art/HUD/red_fire.png
 /importer:TextureImporter

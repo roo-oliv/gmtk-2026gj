@@ -26,11 +26,13 @@ public sealed class DroppedItemSystem : ISystem<GameState>
     private readonly IDisposable _resetSubscription;
     private readonly List<Entity> _collected = [];
     private bool _clearRequested;
+    private readonly World _world;
 
     public bool IsEnabled { get; set; } = true;
 
     public DroppedItemSystem(World world, PlayerTuning tuning, StatusLine status, PauseGate pause)
     {
+        _world = world;
         _players = world.GetEntities()
             .With<PlayerStateComponent>()
             .With<PlayerLoadoutComponent>()
@@ -70,9 +72,14 @@ public sealed class DroppedItemSystem : ISystem<GameState>
 
                 loadout.Carried.Add(item.Item);
                 loadout.Recompute();
-                _pause.MenuOpen = true; // new item → auto-open the inventory (time freezes)
-                _status.Show($"PICKED UP {item.Item.Name} [{item.Item.Tier}]"); // stats live on the menu
-                Logger.Info($"Picked up {item.Item.Name} [{item.Item.Tier}] — power x{loadout.DamageMultiplier:0.00}. " +
+                _world.Publish(new ItemGranted(item.Item));
+                // New item → auto-open the inventory (time freezes). The TAB has to be set as well as the
+                // panel: PauseGate defaults to Map and remembers whatever she looked at last, so opening
+                // without this showed her the map and left the item she just picked up on another page.
+                _pause.Tab = MenuTab.Inventory;
+                _pause.MenuOpen = true;
+                _status.Show($"PICKED UP {item.Item.Name} [{Items.RankName(item.Item.Rank)}]"); // stats live on the menu
+                Logger.Info($"Picked up {item.Item.Name} [{Items.RankName(item.Item.Rank)}] — power x{loadout.DamageMultiplier:0.00}. " +
                             "Inventory auto-opened.");
                 _collected.Add(drop);
             }

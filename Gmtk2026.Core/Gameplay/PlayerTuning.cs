@@ -10,14 +10,20 @@ namespace Gmtk2026.Gameplay;
 /// Carried items only ever make you stronger — there is no carry-weight speed tax.
 /// Combat is a Hollow-Knight-style short sword (facing slash, up-slash,
 /// airborne down-slash with a pogo bounce) over a deliberately heavy, floaty jump. The clock runs
-/// <see cref="CycleSeconds"/> down; at zero half the enemies die and the survivors scale by
-/// <see cref="CyclePowerStep"/>, over and over, until one is left.</para>
+/// <see cref="CycleSeconds"/> down; at zero a QUARTER of the enemies are sacrificed and the survivors
+/// harden by a quarter (<c>WorldCycleSystem.CullFraction</c> / <c>PowerStep</c>), over and over, until one
+/// is left.</para>
 ///
-/// <para><b>Health is counted in FIRES</b> (see <c>FireSprites</c>): six blue fires, one unit each,
-/// drawn as a row top-left. No halves — a hit takes whole fires, which is what makes the meter
-/// readable at a glance and the numbers trivial to reason about: the weakest enemy takes one fire,
-/// a skull takes two. Keep every damage and heal integral; a fraction would be a fire the meter
-/// cannot draw.</para>
+/// <para><b>Health is counted in HEARTS</b> (see <c>HeartSprites</c>): five of them, drawn as the top
+/// row of the HUD. No halves — a hit takes a whole heart, which is what makes the row readable at a
+/// glance. Keep every damage and heal integral; a fraction would be a heart the row cannot draw.</para>
+///
+/// <para><b>Blue fires are the SECOND currency, not health.</b> They drop off kills into
+/// <c>PlayerLoadoutComponent.Flames</c> (capped at <see cref="MaxFlames"/>), and holding the heal key
+/// burns <see cref="FlamesPerHeart"/> of them, one every <see cref="FlameConsumeSeconds"/>, to buy back
+/// one heart — so healing is a deliberate, interruptible act with a price, and a half-finished attempt
+/// costs you the flames it already ate. Empty flame slots draw as RED fires (<c>FireSprites.RedKey</c>),
+/// which is what distinguishes "spent" from the dimmed-blue ghost the old meter used.</para>
 /// </summary>
 public sealed class PlayerTuning
 {
@@ -122,7 +128,7 @@ public sealed class PlayerTuning
     // Life fires drop ON DEATH: kill an enemy and it leaves one blue fire behind (the same 8x8 flame
     // the meter draws), drifting out for you to walk into. Killing is the only way to heal, so a fight
     // you finish pays and a fight you flee does not.
-    public float LifeFireHeal = 1f;           // fires restored per pickup
+    public int LifeFireGain = 1;              // flames added to the stock per pickup
     // The fire nudges clear of the body and stops: distance = speed² / (2·decel), so 98²/1200 ≈ 8px.
     // A pickup that sails across the room reads as loot; one that settles where the thing died reads as
     // the life leaving it.
@@ -142,15 +148,31 @@ public sealed class PlayerTuning
     public float CoinPickupRadius = 22f;      // walk near it, in the air or on the ground
     public int MaxLiveCoins = 400;            // uncollected change is still transforms to walk
 
-    // Getting hit. Damage is a whole number of FIRES: one per touch from either enemy — so the
-    // pool is six mistakes, or three bad ones.
-    public float PlayerMaxHealth = 6f;        // six blue fires
-    public float LifePointsPerFire = 1f;      // one fire per unit — no half states
+    // Getting hit. Damage is a whole number of HEARTS: one per touch from either enemy — so the pool is
+    // five mistakes, and every one of them costs four flames to undo.
+    public float PlayerMaxHealth = 5f;        // five hearts
+
+    // HEALING: hold the heal key (H) to burn flames into hearts. The price and the pace are the whole
+    // design — four flames is most of a full stock, and 0.3s each means a full heart takes 1.2s of
+    // standing still, which is a real decision in a room with something in it.
+    public int MaxFlames = 5;                 // the stock the player starts a run holding
+    public int FlamesPerHeart = 4;
+    public float FlameConsumeSeconds = 0.3f;  // per flame; release early and the burnt ones are gone
+
+    /// <summary>How long a heart flashes white after it is won, and how long the "you cannot heal" answer
+    /// (all hearts flashing at full health) lasts once the key goes down.</summary>
+    public float HealFlashSeconds = 0.45f;
+
+    // The TUTORIAL START. She begins a run one heart down with an empty stock, and the tutorial room lays
+    // out exactly FlamesPerHeart flames — so the healing lesson is a thing she needs rather than a thing she
+    // is told, and completing it leaves her whole with nothing spare.
+    public int StartingHeartsMissing = 1;
+    public bool StartWithEmptyFlames = true;
     public float HurtInvulnSeconds = 1.0f;
     public float HurtLockSeconds = 0.22f;     // input can't fight the knockback while > 0
     public float HurtKnockbackX = 320f;
     public float HurtKnockbackY = -220f;
-    public float ThornDamage = 1f;            // one fire; thorns also rewind to the last safe ground
+    public float ThornDamage = 1f;            // one heart; thorns also rewind to the last safe ground
 
     // Enemies. The world holds ~300 spawn points, so only the ones near the player simulate
     // (EnemyBehaviorSystem sleeps the rest, colliders included). Comfortably beyond the view's
@@ -165,7 +187,6 @@ public sealed class PlayerTuning
     // The world loop.
     public float CycleSeconds = 100f;         // one countdown cycle (displayed in whole seconds)
     public float TimerUrgentBelow = 20f;      // HUD timer turns red
-    public float CyclePowerStep = 2.2f;       // survivors' damage + HP multiplier per cycle
     public float InteractRadius = 70f;        // chest opening reach
     public float ItemPickupRadius = 44f;      // walking over a dropped item
     public float ItemDropPickupDelay = 1.5f;  // a just-dropped item can't be instantly regrabbed

@@ -37,6 +37,60 @@ public static class WitchSprites
     public const string DownAttackKey = "file:Art/Characters/witch-attack-down.png";
     public const string DownAttackFxKey = "file:Art/Characters/witch-attack-down-fx.png";
 
+    // ------------------------------------------------------------------------------ the HEALING effect
+    //
+    // Green sparkles that play at her feet while she burns flames into a heart (FlameHealSystem). Its own
+    // 32x32 grid rather than an atlas row: the atlas cell is 96 wide for a slash that reaches out front,
+    // and this effect is square, small, and belongs under her rather than beside her.
+    //
+    // NOTE THE INK SITS LOW IN THE CELL (rows 25..31 of 32) — the artist drew it as something rising off
+    // the FLOOR, which is also why healing requires standing on ground. Anchoring the cell's CENTRE on the
+    // player's transform therefore lands the sparkles at her feet, because her transform is her body
+    // centre and the collider is 18 tall: +9..+15 from centre is exactly her boots and just below.
+    public const string HealFxKey = "file:Art/Characters/witch-healing-fx.png";
+
+    public const int HealFxCell = 32;
+    public const int HealFxFrames = 5;
+
+    /// <summary>Seconds per sparkle frame — a shimmer, faster than the life fires' 0.11s flicker.</summary>
+    public const float HealFxFrameSeconds = 0.08f;
+
+    /// <summary>The row the sparkles' BASE sits on within the cell — the ink fills rows 25..31, so its
+    /// bottom edge is the cell's own bottom edge.</summary>
+    public const int HealFxBaseRow = HealFxCell;
+
+    /// <summary>
+    /// Anchored so the effect's BASE lands on her FEET, following the same rule as the atlas origins: the
+    /// art's ground line minus the collider's half-height, because the player's transform is her body
+    /// centre and the collider is 18 tall (see <see cref="OriginRight"/>, which is <c>FeetRow + 1 - 9</c>).
+    ///
+    /// <para>The cell centre (16) was wrong and visibly so: it put the ink at +9..+16 from her transform
+    /// while her feet are at +9, so the whole effect sat in the 7px BELOW her boots and read as something
+    /// on the floor in front of her rather than something rising off her.</para>
+    /// </summary>
+    public static readonly Vector2 HealFxOrigin = new(HealFxCell / 2f, HealFxBaseRow - 9);
+
+    public static Rectangle HealFxCellRect(int frame) =>
+        new(frame * HealFxCell, 0, HealFxCell, HealFxCell);
+
+    private static readonly SpriteAnimationFrame[] HealFxClipFrames = BuildHealFxClip();
+
+    /// <summary>The looping sparkle clip.</summary>
+    public static SpriteAnimationFrame[] HealFxClip => HealFxClipFrames;
+
+    private static SpriteAnimationFrame[] BuildHealFxClip()
+    {
+        var clip = new SpriteAnimationFrame[HealFxFrames];
+        for (var i = 0; i < HealFxFrames; i++)
+            clip[i] = new SpriteAnimationFrame
+            {
+                AssetKey = HealFxKey,
+                Source = HealFxCellRect(i),
+                Duration = HealFxFrameSeconds,
+            };
+        return clip;
+    }
+
     public const int VertCellWidth = 48;
     public const int VertCellHeight = 96;
 

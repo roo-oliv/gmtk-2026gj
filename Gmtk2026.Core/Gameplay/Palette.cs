@@ -67,6 +67,11 @@ public static class Palette
     // Premultiplied (see the class note): (120,130,150) at a/255 = 70/255.
     public static readonly Color LifeSpent = new(33, 36, 41, 70);
 
+    /// <summary>A MISSING heart: the heart strip's rest frame, dimmed to a dark ghost. The row keeps its
+    /// width so the pool stays countable, and the colour is the only thing saying the heart is gone —
+    /// the same trick the fire row used for a spent slot before it went red.</summary>
+    public static readonly Color HeartMissing = new(38, 28, 34, 105);
+
     /// <summary>Quad fallback for a coin when its art is missing (see <c>CoinSprites</c>) — the gold the
     /// artist used, so a coin still reads as a coin.</summary>
     public static readonly Color CoinPickup = new(251, 195, 54);
@@ -95,6 +100,69 @@ public static class Palette
     public static readonly Color MenuTabActive = new(72, 84, 112);
     public static readonly Color MenuTabLabelIdle = new(150, 155, 168);
     public static readonly Color MenuTabLabelActive = new(240, 242, 248);
+
+    // ------------------------------------------------------- the inventory grid (InventoryMenuSystem)
+
+    /// <summary>An item slot's well — darker than the panel so the grid reads as recessed holes rather than
+    /// as tiles sitting on top of it.</summary>
+    public static readonly Color InventorySlot = new(18, 19, 26);
+    public static readonly Color InventorySlotHover = new(34, 38, 52);
+
+    /// <summary>The tooltip and confirm-prompt fill: as close to plain black as the panel allows, which is
+    /// what makes it read as floating ABOVE the menu rather than as another region of it.</summary>
+    public static readonly Color TooltipFill = new(8, 8, 11);
+
+    /// <summary>The discard button. The only red in the menu, because it is the only irreversible thing in
+    /// it.</summary>
+    public static readonly Color InventoryDiscard = new(122, 40, 46);
+
+    /// <summary>The tutorial room's one-way ceiling plate. Visible on purpose — a platform you can pass
+    /// through in one direction has to LOOK different from the rock around it, or its behaviour reads as a
+    /// collision bug.</summary>
+    public static readonly Color OneWayPlate = new(120, 200, 150, 220);
+
+    // ------------------------------------------------------ the tutorial signs (TutorialSignSystem)
+
+    /// <summary>A key cap drawn on the tutorial wall: white face, grey border, black glyph — a picture of the
+    /// key on the player's desk rather than a sentence about it.</summary>
+    public static readonly Color TutorialKeyFace = new(238, 238, 242);
+    public static readonly Color TutorialKeyBorder = new(126, 130, 140);
+    public static readonly Color TutorialKeyGlyph = new(16, 16, 20);
+    public static readonly Color TutorialCaption = new(206, 212, 226);
+
+    /// <summary>What a key cap flashes to while its lesson is being demanded of the player.
+    ///
+    /// <para>The rest of the game answers "look here" by blinking WHITE, and that is unavailable here for the
+    /// obvious reason: the cap is already white, so a white flash is no flash. It goes the other way instead —
+    /// the face takes the blue fire's own colour, which is also the thing she is being told to spend.</para>
+    /// </summary>
+    public static readonly Color TutorialKeyPressed = new(96, 176, 232);
+
+    /// <summary>The heal gate: the dashed line across the tutorial that will not let her leave until she has
+    /// healed. DASHED rather than solid because it has to read as a rule of the tutorial and not as a wall of
+    /// the world — nothing else in the game is drawn broken like this.</summary>
+    public static readonly Color TutorialGateDash = new(232, 96, 112, 230);
+
+    // -------------------------------------------------------------- the Necromancer (NecromancerSystem)
+
+    /// <summary>His lifebar: the blue flame's own light blue for what is left, a desaturated blue-grey for
+    /// what has been taken off. Reusing the flame's blue is the point — the bar is made of the same stuff
+    /// the player spends on her own hearts, so full and empty read the same way on both.</summary>
+    public static readonly Color BossHealth = new(96, 176, 232);
+    public static readonly Color BossHealthLost = new(58, 68, 86);
+    public static readonly Color BossHealthRim = new(12, 14, 20, 220);
+
+    /// <summary>The purple flame's own colour, sampled from <c>purple_fire.png</c> — what its sparks are
+    /// made of when a pattern ends, the same way a smashed body throws its own bone colour.</summary>
+    public static readonly Color BossFireSpark = new(178, 104, 226);
+
+    /// <summary>The menu's CLOSE button: pale red, so the one control that leaves is the one control that is
+    /// not the same colour as the tabs beside it.</summary>
+    public static readonly Color MenuCloseButton = new(150, 68, 78);
+    public static readonly Color MenuCloseButtonHover = new(184, 86, 96);
+
+    /// <summary>The enemy counter flashing as something dies.</summary>
+    public static readonly Color EnemyCountFlash = new(226, 78, 78);
 
     /// <summary>The spark a connecting blow throws off: the blue fire's own light blue, sampled from
     /// <c>blue_fire.png</c>.

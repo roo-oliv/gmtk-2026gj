@@ -41,6 +41,16 @@ public static class ChestSprites
     public const int LockedFrame = 0;
     public const int OpenedFrame = Frames - 1;
 
+    /// <summary>The frame the unlock SOUND starts on (0-based, so this is the third frame) — the point in
+    /// the strip where the lid is actually moving rather than the lock still breaking, which is why it
+    /// trails the payment sound instead of stacking on it.
+    ///
+    /// <para>It lives here because the STRIP is the authority on this animation's timing:
+    /// <c>SoundEffectsSystem</c> waits for the sprite's real <c>FrameIndex</c> to reach it rather than
+    /// running a timer of its own, so retiming <see cref="FrameSeconds"/> or re-cutting the sheet moves
+    /// the sound with the art and nothing has to be kept in sync.</para></summary>
+    public const int OpenSoundFrame = 2;
+
     /// <summary>Seconds per frame of the unlock. 7 frames at this rate is ~0.6s — long enough to read as
     /// a lock breaking off, short enough that it is over before the inventory menu it triggers opens.</summary>
     public const float FrameSeconds = 0.085f;

@@ -27,6 +27,7 @@ public sealed class WorldClockSystem : ISystem<GameState>
     private readonly EntitySet _players;
     private readonly GameInputs _inputs;
     private readonly PauseGate _pause;
+    private readonly TutorialGate _gate;
     private readonly PlayerTuning _t;
     private readonly BitmapFont _font;
     private readonly Entity _timerText;
@@ -34,9 +35,13 @@ public sealed class WorldClockSystem : ISystem<GameState>
 
     public bool IsEnabled { get; set; } = true;
 
-    public WorldClockSystem(World world, GameInputs inputs, PauseGate pause, PlayerTuning tuning, BitmapFont font)
+    public WorldClockSystem(World world, GameInputs inputs, PauseGate pause, PlayerTuning tuning,
+        BitmapFont font, TutorialGate gate)
     {
+        _gate = gate;
         _world = world;
+        // A reset drops her back into the tutorial, so the run un-arms with it.
+        world.Subscribe<Message.RunReset>((in Message.RunReset _) => _gate.Reset());
         _players = world.GetEntities().With<WorldClockComponent>().AsSet();
         _inputs = inputs;
         _pause = pause;
@@ -74,7 +79,18 @@ public sealed class WorldClockSystem : ISystem<GameState>
                 Logger.Info($"World clock {(clock.DebugPaused ? "DEBUG-PAUSED" : "resumed")}.");
             }
 
-            if (!_pause.MenuOpen && !clock.Frozen && !clock.DebugPaused && clock.Remaining > 0)
+            // The run is not on the clock until she has left the tutorial. Checked here rather than in a
+            // system of its own because this is the system that both ticks the clock and draws it, so
+            // "the run has not started" has exactly one place to be true.
+            if (_gate.Holding && player.Has<TransformComponent>()
+                && player.Get<TransformComponent>().Position.Y < _gate.ExitY - 4f)
+            {
+                _gate.Crossed = true;
+                Logger.Info("[tutorial] player crossed the exit — the run is armed: clock running, " +
+                            "enemies awake.");
+            }
+
+            if (!_gate.Holding && !_pause.MenuOpen && !clock.Frozen && !clock.DebugPaused && clock.Remaining > 0)
             {
                 clock.Remaining -= state.Time;
                 if (clock.Remaining <= 0)
@@ -97,9 +113,21 @@ public sealed class WorldClockSystem : ISystem<GameState>
     private void RenderTimer(WorldClockComponent clock)
     {
         var total = Math.Max(0, clock.Remaining);
-        var text = ((int)MathF.Ceiling(total)).ToString(); // whole seconds, never minutes
+        // ONE DECIMAL, never minutes. Whole seconds are a number that holds still for 59 of every 60
+        // frames — the tenths digit is what makes the biggest thing on screen visibly RUNNING, which is
+        // the entire job of a countdown. Still CEILING, at tenth granularity now, for the reason the
+        // whole-second version was: the display must not read 0.0 while the cycle has time left on it.
+        // The separator is the current culture's, exactly like the multiplier readout beside it.
+        var text = (MathF.Ceiling(total * 10f) / 10f).ToString("0.0");
 
         ref var dynamic = ref _timerText.Get<DynamicTextComponent>();
+        if (_gate.Holding)
+        {
+            // No clock on screen inside the tutorial: a countdown she cannot act on yet is pressure with
+            // nothing to spend it on.
+            dynamic.Color = Color.Transparent;
+            return;
+        }
         dynamic.TextContent = text;
         var color = total <= _t.TimerUrgentBelow ? Palette.TimerUrgent : Palette.TimerCalm;
         if (_pause.MenuOpen || clock.DebugPaused) color *= 0.6f;

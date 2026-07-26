@@ -19,3 +19,10 @@ Gmtk2026.Web/wwwroot/Content/
 
 # itch.io upload staging (tools/publish-itch.sh)
 artifacts/
+
+# Licensed music (Epidemic Sound). The LICENCE covers using these tracks in the game; publishing the
+# source audio itself to a public repo is a different act, so the .ogg files stay out of history.
+# Content/ATTRIBUTION.md records every track's source, master file and exact clip arguments, and
+# tools/clip-music.py regenerates them byte-identically from the masters — so a fresh clone can rebuild
+# the audio without the repo ever carrying it.
+Gmtk2026.Core/Content/Music/*.ogg

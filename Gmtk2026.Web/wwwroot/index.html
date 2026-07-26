@@ -16,17 +16,81 @@
     -->
     <base href="./" />
     <link href="css/app.css" rel="stylesheet" />
+    <style>
+        /*
+            The loading screen. It exists because ~19MB of runtime and content takes real seconds to
+            arrive and the old splash was a static "loading . . ." — which reads as a HUNG TAB, not as
+            work in progress. Two independent signals fix that, and the second one is the important one:
+
+              1. A real progress FILL, from Blazor's own --blazor-load-percentage.
+              2. A sweep that animates unconditionally. Download percentage only covers fetching; the
+                 WASM runtime start, and this game's own boot (content load plus a world generation that
+                 runs a jump-reachability BFS), report nothing at all. Those silent phases are exactly
+                 when a static screen looks broken, so something must be moving that does not depend on
+                 progress data existing.
+        */
+        #loading {
+            position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            background: #1d2330; z-index: 10;
+        }
+        .splash { width: min(22em, 70vw); font-family: 'Segoe UI', system-ui, sans-serif; }
+        .splash-title {
+            text-align: center; color: #eeeef2; font-size: 1.15em; letter-spacing: 0.14em;
+            margin-bottom: 1.1em;
+        }
+        .splash-bar {
+            position: relative; height: 10px; background: #12161f; overflow: hidden;
+            border: 1px solid #3a4456;
+        }
+        /* The real progress. Defaults to 0% so a missing variable cannot widen it. */
+        .splash-fill {
+            width: var(--blazor-load-percentage, 0%); height: 100%;
+            background: #60b0e8;                 /* the blue flame's own colour */
+            transition: width 0.2s linear;
+        }
+        /* The unconditional sweep, over the top of whatever the fill is doing. */
+        .splash-bar::after {
+            content: ''; position: absolute; inset: 0; width: 35%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+            animation: splash-sweep 1.15s ease-in-out infinite;
+        }
+        @keyframes splash-sweep {
+            from { transform: translateX(-100%); }
+            to   { transform: translateX(340%); }
+        }
+        .splash-pct {
+            margin-top: 0.75em; text-align: center; color: #98a0b4; font-size: 0.85em;
+            font-variant-numeric: tabular-nums;
+        }
+        /* Blazor writes this as a quoted string, e.g. "42%". Falls back to a word when absent. */
+        .splash-pct::after { content: var(--blazor-load-percentage-text, "starting"); }
+        .splash-phase {
+            margin-top: 0.35em; text-align: center; color: #667089; font-size: 0.75em;
+            letter-spacing: 0.06em; min-height: 1.2em;
+        }
+    </style>
 </head>
 
 <body>
 
-    <div id="app">
-        <div id="loading" style="display: table-cell; margin: auto; width:100vw; height:100vh; vertical-align: middle; background: #1d2330;">
-            <div style="display: block; margin: auto; width: 14em; color: white; font-family: 'Segoe UI', sans-serif;">
-                <div style="text-align: center; font-size: 1.0em;">Gmtk2026 (BlazorGL)</div>
-                <div style="text-align: center; font-size: 1.6em;">loading&nbsp;.&nbsp;.&nbsp;.</div>
+    <div id="app"></div>
+
+    <div id="loading">
+            <div class="splash">
+                <div class="splash-title">WITCH v NECROMANCER</div>
+                <!--
+                    The bar is driven ENTIRELY by CSS custom properties the Blazor runtime writes onto
+                    <html> as it downloads: --blazor-load-percentage and --blazor-load-percentage-text.
+                    No JavaScript, deliberately — the boot sequence here is load-bearing and already
+                    shipping, and a splash screen is not worth any risk to it. If the variables never
+                    appear (cached start, or a runtime that stops publishing them) the fill simply stays
+                    at 0 and the sweep below still moves, so the failure mode is "no number", never
+                    "frozen".
+                -->
+                <div class="splash-bar"><div class="splash-fill"></div></div>
+                <div class="splash-pct"></div>
+                <div class="splash-phase">downloading</div>
             </div>
-        </div>
     </div>
 
     <div id="blazor-error-ui">
@@ -61,8 +125,67 @@
     <script src="_content/nkast.Wasm.XR/js/XR.8.0.11.js"></script>
 
     <script>
+        /*
+            THE SPLASH'S PHASE LINE — and why the bar alone was not enough.
+            Blazor's --blazor-load-percentage counts RESOURCES, not BYTES. This app is a few dozen small
+            assemblies plus one very large runtime .wasm, so the count reaches ~98% while the single
+            biggest download has barely started, then sits there through that download AND through the
+            runtime start. A bar that is honest about resource count is still a bar that looks stuck.
+
+            So the percentage is left as-is (it is not wrong, only coarse) and the real reassurance comes
+            from two things beside it: a phase label that changes at milestones we can genuinely observe,
+            and an ELAPSED SECONDS counter that ticks regardless. Elapsed time is the only signal that
+            cannot stall, which makes it the one that actually answers "has this frozen?".
+
+            The splash also now lives OUTSIDE #app. Blazor replaces #app's contents with the game's canvas
+            the moment its component renders — which happens BEFORE the game has generated a world and
+            drawn anything, so the old splash vanished into a black canvas for the longest phase of all.
+            Sitting outside, it survives until the first frame is genuinely on screen.
+        */
+        const splashStart = performance.now();
+        let splashPhase = 'downloading', splashDone = false;
+
+        function splashSet(text) {
+            splashPhase = text;
+            splashPaint();
+        }
+        function splashDismiss() {
+            if (splashDone) return;
+            splashDone = true;
+            clearInterval(splashTimer);
+            const el = document.getElementById('loading');
+            if (el) el.remove();
+        }
+        // setInterval, NOT requestAnimationFrame. RAF is throttled to a standstill in a background tab
+        // (the same reason this game does not tick unless its tab is foreground), so an RAF-driven label
+        // freezes at "0s" on exactly the load a player leaves in another tab and comes back to — which is
+        // the worst possible moment to look broken. setInterval still fires when backgrounded, clamped to
+        // about 1s, which a seconds counter does not care about.
+        function splashPaint() {
+            if (splashDone) return;
+            const el = document.querySelector('.splash-phase');
+            if (el) {
+                const secs = Math.floor((performance.now() - splashStart) / 1000);
+                // Once the resource count tops out, say what is actually happening instead of "98%".
+                const pct = getComputedStyle(document.documentElement)
+                    .getPropertyValue('--blazor-load-percentage').trim();
+                const stalled = pct === '' || parseFloat(pct) >= 97;
+                const label = (splashPhase === 'downloading' && stalled)
+                    ? 'fetching the runtime — this is the big one'
+                    : splashPhase;
+                el.textContent = label + '  ·  ' + secs + 's';
+            }
+        }
+        const splashTimer = setInterval(splashPaint, 250);
+        splashPaint();
+
+        // A hook that never fires must never leave the splash covering a playable game.
+        setTimeout(splashDismiss, 60000);
+
+        let firstTick = true;
         function tickJS() {
             window.theInstance.invokeMethod('TickDotNet');
+            if (firstTick) { firstTick = false; splashDismiss(); }   // a frame exists: the game is up
             window.requestAnimationFrame(tickJS);
         }
 
@@ -85,6 +208,9 @@
 
         window.initRenderJS = (instance) => {
             window.theInstance = instance;
+            // The canvas exists, so the runtime is up and the game is constructing itself — content
+            // load, then a world generation that runs a reachability BFS. Still no frame yet.
+            splashSet('building the world');
 
             var canvas = document.getElementById('theCanvas');
             canvas.width = GAME_WIDTH;

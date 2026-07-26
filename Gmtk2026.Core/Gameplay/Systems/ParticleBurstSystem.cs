@@ -33,6 +33,10 @@ namespace Gmtk2026.Gameplay.Systems;
 /// Extending the message beat adding a second particle system, per the engine's rule against forking a
 /// pipeline for a variant.</para>
 ///
+/// <para><b>Two SPACES, too.</b> <c>ParticleBurst.Target</c> puts a burst on the HUD instead of in the
+/// world — same specks, same update, but the position is screen space and the camera does not carry it.
+/// The heal's rising green sparks use it, one burst per flame the finished heart consumed.</para>
+///
 /// <para><b>No RNG.</b> Directions come from the speck's index (an even fan, or its position along the
 /// line) and the burst's own position (the salt that stops two fans looking identical), so a replay of the
 /// same run looks the same twice.</para>
@@ -116,10 +120,18 @@ public sealed class ParticleBurstSystem : ISystem<GameState>
                 Size = new Vector2(burst.Size),
                 Origin = new Vector2(0.5f, 0.5f),
                 Color = burst.Color,
-                Target = RenderTargetID.Main,
-                LayerDepth = 0.72f, // over the actors: it is the topmost thing in the moment it exists
+                Target = burst.Target,
+                // Over the actors in the world; over the meter (0.95) but under the menu (0.97) on the HUD.
+                LayerDepth = burst.Target == RenderTargetID.HUD ? 0.96f : 0.72f,
             });
-            speck.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
+            speck.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = burst.Target });
+            if (burst.Target == RenderTargetID.HUD)
+            {
+                // A screen-space speck has to declare its own visibility: CullingSystem derives that from
+                // WORLD bounds and would strip a sprite whose transform is in HUD pixels.
+                speck.Set<VisibleComponent>();
+                speck.Set<CullingExemptComponent>();
+            }
             speck.Set(new ParticleComponent(velocity, burst.Seconds, burst.Color,
                 burst.GravityScale, burst.Drag));
         }

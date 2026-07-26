@@ -22,11 +22,20 @@ namespace Gmtk2026.Gameplay.Systems;
 /// (E within reach): high chests roll A/S items, medium B/C, low D/E — the item goes straight to
 /// the loadout (power up, speed down) and the inventory menu auto-opens (time freezes) so the new
 /// tradeoff can be assessed on the spot.
+///
+/// <para><b>A deeper world does not hold MORE chests, it holds better ones</b> (<c>WorldProgress.LootBonus</c>,
+/// passed to <c>Items.Roll</c>). The budget is a pacing decision — how often she stops, and what a coin is
+/// worth — and that should not drift as the ladder climbs; what has to keep up with enemies that compound is
+/// the quality of what is inside, which is the one dial that answers a harder world without changing how the
+/// world is walked.</para>
 /// </summary>
 public sealed class ChestSystem : ISystem<GameState>
 {
-    private const int HighCount = 3, MediumCount = 5, LowCount = 10;
-    private const int HighCost = 25, MediumCost = 12, LowCost = 5;
+    // ~20% more chests than the original 3/5/10, and DEARER to match: more chests with the same prices just
+    // makes coins meaningless, so the extra supply is paid for out of a bigger wallet requirement. The enemy
+    // count is what funds it — roughly 290 spawns, each paying per hit.
+    private const int HighCount = 4, MediumCount = 6, LowCount = 12;
+    private const int HighCost = 34, MediumCost = 17, LowCost = 7;
 
     private readonly World _world;
     private readonly EntitySet _spots;
@@ -35,6 +44,7 @@ public sealed class ChestSystem : ISystem<GameState>
     private readonly PlayerTuning _t;
     private readonly StatusLine _status;
     private readonly PauseGate _pause;
+    private readonly WorldProgress _progress;
     private readonly IDisposable _resetSubscription;
     private readonly Func<string, Texture2D> _resolveTexture;
     private Random _rng;
@@ -43,9 +53,10 @@ public sealed class ChestSystem : ISystem<GameState>
     public bool IsEnabled { get; set; } = true;
 
     public ChestSystem(World world, GameInputs inputs, PlayerTuning tuning, StatusLine status,
-        PauseGate pause, Func<string, Texture2D> resolveTexture)
+        PauseGate pause, Func<string, Texture2D> resolveTexture, WorldProgress? progress = null)
     {
         _world = world;
+        _progress = progress ?? new WorldProgress();
         _resolveTexture = resolveTexture;
         _spots = world.GetEntities().With<ChestSpawnComponent>().With<TransformComponent>().AsSet();
         _players = world.GetEntities()
@@ -129,7 +140,9 @@ public sealed class ChestSystem : ISystem<GameState>
             if (spot.Has<ChestComponent>())
                 Logger.Debug($"[chest] {spot.Get<ChestComponent>().Tier} " +
                              $"({spot.Get<ChestComponent>().Cost} coins) at {spot.Get<TransformComponent>().Position}");
-        Logger.Info($"Chests dealt: {dealtCount} across {spots.Count} spots (3H/5M/10L budget).");
+        Logger.Info($"Chests dealt: {dealtCount} across {spots.Count} spots " +
+                    $"({HighCount}H/{MediumCount}M/{LowCount}L budget, world {_progress.Number} " +
+                    $"rolling at +{_progress.LootBonus:0.00} luck).");
     }
 
     private void TryOpenNearest()
@@ -164,17 +177,18 @@ public sealed class ChestSystem : ISystem<GameState>
             loadout.Coins -= chest.Cost;
             chest.Opened = true;
             Unlock(best, chest.Tier);
-            _world.Publish(new ChestOpened(best.Get<TransformComponent>().Position, chest.Tier));
+            _world.Publish(new ChestOpened(best.Get<TransformComponent>().Position, chest.Tier, best));
 
-            var item = Items.Roll(chest.Tier, _rng);
+            var item = Items.Roll(chest.Tier, _rng, _progress.LootBonus);
             loadout.Carried.Add(item);
             loadout.Recompute();
+            _world.Publish(new ItemGranted(item));
             // Freeze NOW, show the inventory LATER: the world stops on the spot, the lock breaks off and
             // the lid swings in full view, and only then does the panel come up — on the Inventory tab,
             // where the item that just landed is.
             _pause.BeginCeremony(ChestSprites.UnlockSeconds, MenuTab.Inventory);
-            _status.Show($"GOT {item.Name} [{item.Tier}]"); // stats live on the menu that follows
-            Logger.Info($"Chest ({chest.Tier}) opened for {chest.Cost}: {item.Name} [{item.Tier}] " +
+            _status.Show($"GOT {item.Name} — {Items.RankName(item.Rank)}"); // stats live on the menu that follows
+            Logger.Info($"Chest ({chest.Tier}) opened for {chest.Cost}: {item.Name} [{Items.RankName(item.Rank)}] " +
                         $"— power x{loadout.DamageMultiplier:0.00}, coins {loadout.Coins}. " +
                         "inventory opens after the unlock plays.");
             return;

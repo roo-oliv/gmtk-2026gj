@@ -3,11 +3,14 @@ namespace Gmtk2026.Gameplay.Component;
 /// <summary>Hit points for anything that can take sword or contact damage (player and enemies).
 /// Runtime-only, never serialized.
 ///
-/// <para>The unit is a <b>LIFE POINT = one red fire</b>; a blue fire is two of them
-/// (<c>PlayerTuning.LifePointsPerFire</c>), and the player's whole pool is 10 points — five blue
-/// fires, drawn as fires by <c>LifeHudSystem</c>. The player's <see cref="Current"/> is therefore
-/// kept WHOLE (every damage and heal that touches her is an integer count of fires); enemy pools
-/// are on the same scale but may be fractional — nothing draws them.</para></summary>
+/// <para><b>For the player the unit is a HEART</b> — five of them, drawn as the beating heart row by
+/// <c>LifeHudSystem</c>, and every touch that hurts her costs a whole one. <see cref="Current"/> is
+/// therefore kept WHOLE for the player. Enemy pools are on their own scale and may be fractional;
+/// nothing draws them.</para>
+///
+/// <para>Fires used to BE this pool (one blue fire per point). They are now a separate, spendable stock
+/// on <c>PlayerLoadoutComponent.Flames</c> that buys hearts back through <c>FlameHealSystem</c>, so
+/// health and the resource that restores it are two numbers instead of one.</para></summary>
 public sealed class HealthComponent(float max)
 {
     public float Max = max;

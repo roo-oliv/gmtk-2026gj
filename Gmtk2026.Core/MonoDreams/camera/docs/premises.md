@@ -225,6 +225,28 @@ moves) — the caller's choice.
 follow → sync and asserts the resolved adapter position).
 **Depends on:** "`CameraFollowSystem` eases the camera ENTITY, not the adapter".
 
+## `CameraLookAt` overrides the DESIRED POSITION only — and bypasses the leash
+
+`CameraFollowSystem` subscribes to `CameraLookAt(Entity Target, bool Release)`. While a look-at is
+live the system aims at that entity instead of the follow target, but it keeps the ACTIVE TARGET's
+damping and bounds: it is a change of subject, not a second camera mode, and
+`CameraSyncSystem` remains the sole writer of the live adapter (§`CameraSyncSystem` above).
+
+The load-bearing detail is that a look-at **skips the max-distance clamp**. That clamp is a leash for
+following a moving subject — at 200px with damping 8 it admits about 25px per frame, so a deliberate
+pan across a 7040px world would take roughly five seconds of dead time. Unclamped the same pan is
+~0.65s. A look-at whose target has died falls back to the follow target on its own, so nothing has to
+remember to release it.
+
+Two consequences for callers:
+
+- **Arrival cannot be tested by distance alone.** `CameraFollowTargetComponent.Bounds` clamps the
+  camera to the level, so a subject near an edge is approached and then never reached — measured at
+  47px short, which burned a full timeout of frozen time every cycle. Treat "no longer closing" as
+  arrival too.
+- **The engine must not know the game's messages.** `CountdownSpellSystem` is a one-line adapter from
+  the game's `CameraTarget` to this; do not reference game types from the camera module.
+
 ## Open questions
 
 - **Multi-camera support** — `Camera` adapters are not registered centrally, and

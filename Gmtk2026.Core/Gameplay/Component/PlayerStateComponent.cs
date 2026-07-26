@@ -78,4 +78,54 @@ public sealed class PlayerStateComponent
     public bool AnimWasGrounded = true;
     public int AnimClip = -1;        // last applied WitchSprites clip (-1 = none yet)
     public int AnimFacing;           // facing the clip was written for
+
+    // HEALING — owned by FlameHealSystem, read by LifeHudSystem. It lives here rather than in its own
+    // component because it is exactly what the rest of this class is: per-frame player state that one
+    // system writes and others read.
+
+    /// <summary>Seconds into the flame currently being burned; 0 when nothing is being consumed. The
+    /// flame is spent when this reaches <c>PlayerTuning.FlameConsumeSeconds</c>, which is why releasing
+    /// mid-burn KEEPS it — it was never paid for.</summary>
+    public float FlameBurnTimer;
+
+    /// <summary>Flames spent so far toward the current heart (0..FlamesPerHeart-1). Reset on release,
+    /// and those flames are gone: an abandoned heal costs what it ate.</summary>
+    public int FlamesBurned;
+
+    /// <summary>What the meter should be flashing this frame.</summary>
+    public HealFeedback HealFeedback;
+
+    /// <summary>Free-running while any heal feedback is showing, so the blink has a phase of its own
+    /// rather than riding wall-clock time — a flash that starts mid-cycle reads as a glitch.</summary>
+    public float HealBlinkClock;
+
+    /// <summary>Counts down after a heart is won; while &gt; 0 that heart flashes white.</summary>
+    public float HeartWonFlash;
+
+    /// <summary>Which heart index won, for the flash above (-1 = none).</summary>
+    public int HeartWonIndex = -1;
+
+    /// <summary>Set when a hit interrupts a heal, cleared when the heal key comes up. Without the latch a
+    /// player who never lets go simply resumes as soon as she lands, which is not what "the hit cancelled
+    /// it" means — a cancel should cost you the press.</summary>
+    public bool HealLockedOut;
+}
+
+/// <summary>What holding the heal key is currently telling the player, and therefore what
+/// <c>LifeHudSystem</c> blinks. Each state is an ANSWER to the key, so pressing it always produces
+/// visible feedback even when nothing can happen.</summary>
+public enum HealFeedback
+{
+    /// <summary>Not holding, or nothing to say.</summary>
+    None,
+
+    /// <summary>Burning flames: the flame being consumed blinks.</summary>
+    Consuming,
+
+    /// <summary>Already at full hearts — every heart blinks, and no flame is touched.</summary>
+    HeartsFull,
+
+    /// <summary>Fewer than a heart's worth of flames — the empty slots still needed blink, and no flame
+    /// is touched. Holding the key with 3 flames must not quietly eat all 3.</summary>
+    NeedMoreFlames,
 }

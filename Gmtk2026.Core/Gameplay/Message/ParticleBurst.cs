@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using MonoDreams.Component.Draw;
 
 namespace Gmtk2026.Gameplay.Message;
 
@@ -26,6 +27,13 @@ namespace Gmtk2026.Gameplay.Message;
 /// stop, which — with a high <paramref name="Speed"/> — is the shape of a spark: fast streak, quick arrest,
 /// no arc.
 /// </param>
+/// <param name="Target">
+/// Which render target the specks live on. <c>Main</c> (the default) is world space — the burst position is
+/// a world position and the camera carries it. <c>HUD</c> is screen space at the virtual resolution, for a
+/// burst that belongs to a widget rather than to the world; those specks must declare their own visibility,
+/// which the system handles. Adding a target beat writing a second particle system, the same call the
+/// <paramref name="Along"/> line mode made.
+/// </param>
 public readonly record struct ParticleBurst(
     Vector2 Position,
     Color Color,
@@ -35,4 +43,5 @@ public readonly record struct ParticleBurst(
     float Size = 2f,
     Vector2 Along = default,
     float GravityScale = 1f,
-    float Drag = 0f);
+    float Drag = 0f,
+    RenderTargetID Target = RenderTargetID.Main);

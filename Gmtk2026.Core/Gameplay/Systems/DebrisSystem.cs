@@ -55,6 +55,9 @@ public sealed class DebrisSystem : ISystem<GameState>
     private readonly World _world;
     private readonly EntitySet _debris;
     private readonly EntitySet _coins;
+
+    /// <summary>Fractional coins owed by the gain multiplier, paid out as soon as they add to a whole one.</summary>
+    private float _coinCarry;
     private readonly EntitySet _players;
     private readonly PlayerTuning _t;
     private readonly TerrainProbe _probe;
@@ -101,6 +104,15 @@ public sealed class DebrisSystem : ISystem<GameState>
             .AsSet();
 
         _subscriptions.Add(world.Subscribe<EnemyStruck>(OnStruck));
+        // The tutorial's laid-out flames come through the same builder a kill uses, with no drift — they are
+        // placed, not shed. Reusing this rather than building them where they are placed keeps ONE kind of
+        // blue flame in the game.
+        _subscriptions.Add(world.Subscribe<TutorialFlameRequest>((in TutorialFlameRequest placed) =>
+            SpawnLifeFire(placed.Position, Vector2.Zero)));
+        // …and the tutorial's pile of bodies through the same builder a kill uses, so a smashable body is
+        // one thing in this game rather than two.
+        _subscriptions.Add(world.Subscribe<TutorialCorpseRequest>((in TutorialCorpseRequest placed) =>
+            SpawnCorpse(placed.Kind, placed.Position, placed.Facing, fall: false)));
         _subscriptions.Add(world.Subscribe<EnemyDied>(OnDied));
         _subscriptions.Add(world.Subscribe<RunReset>((in RunReset _) => _clearRequested = true));
 
@@ -112,11 +124,29 @@ public sealed class DebrisSystem : ISystem<GameState>
 
     private void OnStruck(in EnemyStruck hit)
     {
+        // Coin-gain items multiply an INTEGER drop, so the fraction is CARRIED rather than rounded. Rounding
+        // per hit would make every multiplier under x1.5 do nothing at all on a one-coin enemy (0.22 extra
+        // truncates to 0 every single time); carrying the remainder pays it out on the fifth hit instead,
+        // which is what the tooltip's "+22% COINS" actually promises.
+        var count = hit.Coins;
+        foreach (var player in _players.GetEntities())
+        {
+            var mult = player.Get<PlayerLoadoutComponent>().CoinMultiplier;
+            if (mult > 1f)
+            {
+                _coinCarry += hit.Coins * (mult - 1f);
+                var extra = (int)_coinCarry;
+                _coinCarry -= extra;
+                count += extra;
+            }
+            break;
+        }
+
         // Coins fly the way the blow went, in a small arc — the same toss the body gets, scattered so a
         // multi-coin drop reads as a handful rather than one sprite.
-        for (var i = 0; i < hit.Coins; i++)
+        for (var i = 0; i < count; i++)
         {
-            var spread = hit.Coins == 1 ? 0f : (i / (hit.Coins - 1f) - 0.5f) * 2f; // -1..1
+            var spread = count == 1 ? 0f : (i / (count - 1f) - 0.5f) * 2f; // -1..1
             var velocity = new Vector2(
                 hit.HitDirection.X * _t.CoinTossSpeedX * (1f + spread * 0.35f),
                 -_t.CoinTossSpeedY * (1f - MathF.Abs(spread) * 0.2f));
@@ -160,7 +190,13 @@ public sealed class DebrisSystem : ISystem<GameState>
         coin.Set(new DebrisComponent(velocity));
     }
 
-    private void SpawnCorpse(EnemyKind kind, Vector2 position, Vector2 velocity)
+    /// <summary>
+    /// Leaves a body. <paramref name="fall"/> false means PLACED — already at rest, with no
+    /// <c>DebrisComponent</c> — which is how the tutorial's pile arrives: the level knows where its floor is,
+    /// so there is nothing for the simulation to find, and a placed body must not be holding the component
+    /// the run-reset sweep collects.
+    /// </summary>
+    private void SpawnCorpse(EnemyKind kind, Vector2 position, Vector2 velocity, bool fall = true)
     {
         var sheet = kind == EnemyKind.Skull ? _skullDead : _skeletonDead;
         if (sheet == null) return; // no art, no body — a corpse is pure decoration
@@ -186,7 +222,7 @@ public sealed class DebrisSystem : ISystem<GameState>
         });
         corpse.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
         corpse.Set(new CorpseComponent());
-        corpse.Set(new DebrisComponent(velocity));
+        if (fall) corpse.Set(new DebrisComponent(velocity));
     }
 
     /// <summary>The one blue fire a kill sheds: it drifts a few pixels the way the blow was travelling
@@ -194,9 +230,10 @@ public sealed class DebrisSystem : ISystem<GameState>
     /// and the pickup.</summary>
     private void SpawnLifeFire(Vector2 position, Vector2 hitDirection)
     {
-        var drift = hitDirection.LengthSquared() > 1e-4f
-            ? Vector2.Normalize(hitDirection)
-            : new Vector2(0, -1);
+        // A zero direction means PLACED rather than shed (the tutorial's flames): no drift at all, so it
+        // sits exactly where the level put it instead of nudging off its mark.
+        var placed = hitDirection.LengthSquared() <= 1e-4f;
+        var drift = placed ? Vector2.Zero : Vector2.Normalize(hitDirection);
 
         var fire = _world.CreateEntity();
         fire.Set(new EntityInfoComponent("LifeFire"));
@@ -219,12 +256,12 @@ public sealed class DebrisSystem : ISystem<GameState>
         if (lit)
             fire.Set(new SpriteAnimationComponent
             {
-                Frames = FireSprites.Clip(blue: true),
+                Frames = FireSprites.Clip(FireSprites.Flame.Carried),
                 // Desynchronize the flicker: the phase rides the drop position, so two fires side by
                 // side never pulse in lockstep (no RNG in a deterministic sim — position is the salt).
                 Time = MathF.Abs(position.X * 0.013f + position.Y * 0.007f) % 1f,
             });
-        fire.Set(new LifeFireComponent(_t.LifeFireHeal, drift * _t.LifeFireDriftSpeed, position.X * 0.01f));
+        fire.Set(new LifeFireComponent(_t.LifeFireGain, drift * _t.LifeFireDriftSpeed, position.X * 0.01f));
     }
 
     // ── Simulation ───────────────────────────────────────────────────────────────────────────────

@@ -9,8 +9,11 @@ The brief was "only free sounds, and I need to know the origin so I can credit i
 answers that completely and permanently: the origin is this script, the licence question does not arise,
 there is nothing to attribute, and no third-party terms can change later. It also means every sound is
 TWEAKABLE — if the coin is too bright, edit a number here and re-run, which is not true of a downloaded
-clip. Curated CC0 packs (Kenney, and CC0-filtered freesound.org) are the alternative and would sound
-richer, but each needs its own licence check and its own credit line.
+clip.
+
+Licensed material is the other route and sounds richer, which is why some of these have since been
+REPLACED by clips (tools/clip-sfx.py) — see Content/ATTRIBUTION.md for which, and `LICENSED`
+below for the guard that stops this script overwriting them.
 
 The synthesis is deliberately sfxr-shaped, because that is the palette an 8px pixel-art game wants:
 short envelopes over square / triangle / noise, with pitch sweeps. Nothing here is longer than 0.3s —
@@ -28,6 +31,12 @@ import wave
 RATE = 22050          # plenty for short blips, and a quarter the size of 44.1k stereo
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "Gmtk2026.Core", "Content", "Sounds")
+
+# Sounds this script no longer owns: they were replaced by licensed clips (tools/clip-sfx.py), and the
+# recipes below are kept only as a fallback. Writing over one would destroy audio that cost money and
+# a licence to obtain, replace it with a beep, and report success — so `render` refuses. Names must
+# match Content/ATTRIBUTION.md, which is where the replacement is recorded.
+LICENSED = {"coin", "chest"}
 
 
 class Rng:
@@ -55,6 +64,9 @@ def square(phase, duty=0.5):
 
 
 def render(name, seconds, fn, volume=0.35):
+    if name in LICENSED:
+        print(f"  {name}.wav  SKIPPED — a licensed clip owns this sound (see Content/ATTRIBUTION.md)")
+        return
     n = int(RATE * seconds)
     samples = []
     for i in range(n):
