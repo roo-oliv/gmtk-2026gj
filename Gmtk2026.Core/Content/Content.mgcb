@@ -33,6 +33,170 @@
 /processor:BitmapFontProcessor
 /build:Fonts/UAV-OSD-Sans-Mono-72-White-fnt.fnt
 
+#begin Art/Characters/witch-attack-down.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/witch-attack-down.png
+
+#begin Art/Characters/witch-attack-down-fx.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/witch-attack-down-fx.png
+
+#begin Art/Characters/witch-attack-up.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/witch-attack-up.png
+
+#begin Art/Characters/witch-attack-up-fx.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Characters/witch-attack-up-fx.png
+
+# Sound effects — SYNTHESISED by tools/build-sfx.py (see Gameplay/GameSounds.cs for why:
+# free by construction, no attribution owed, and retunable by editing a number).
+
+#begin Sounds/coin.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/coin.wav
+
+#begin Sounds/chest.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/chest.wav
+
+#begin Sounds/swing.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/swing.wav
+
+#begin Sounds/hit.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/hit.wav
+
+#begin Sounds/hurt.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/hurt.wav
+
+#begin Sounds/land.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/land.wav
+
+#begin Sounds/enemy-death.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/enemy-death.wav
+
+# The chest sheets (ChestSprites): 7-frame unlock strips, one per tier.
+
+#begin Art/Props/diamond_chest.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Props/diamond_chest.png
+
+#begin Art/Props/gold_chest.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Props/gold_chest.png
+
+#begin Art/Props/silver_chest.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Art/Props/silver_chest.png
+
+# PixelOperator8 — THE GAME FONT (regular + bold), an 8px pixel face rasterised from its TTF by
+# tools/build-bitmap-font.py. Built at its DESIGN size and scaled by whole numbers in game, so text
+# obeys the same one-pixel-size rule as the art; the 72px face below it is downscaled by fractions,
+# which is the "fake pixels" this replaces. TextureFormat=Color and no mipmaps for the same reason —
+# a compressed or mip-filtered page would blur pixels the atlas deliberately keeps hard.
+
+#begin Fonts/PixelOperator8.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyColor=255,0,255,255
+/processorParam:ColorKeyEnabled=True
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Fonts/PixelOperator8.png
+
+#begin Fonts/PixelOperator8-fnt.fnt
+/importer:BitmapFontImporter
+/processor:BitmapFontProcessor
+/build:Fonts/PixelOperator8-fnt.fnt
+
+#begin Fonts/PixelOperator8-Bold.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyColor=255,0,255,255
+/processorParam:ColorKeyEnabled=True
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:Fonts/PixelOperator8-Bold.png
+
+#begin Fonts/PixelOperator8-Bold-fnt.fnt
+/importer:BitmapFontImporter
+/processor:BitmapFontProcessor
+/build:Fonts/PixelOperator8-Bold-fnt.fnt
+
 # PPMondwest — the editor chrome font (same as the engine's Examples/Demos shells).
 
 #begin Fonts/PPMondwest-Regular.png

@@ -9,6 +9,7 @@ using Gmtk2026.Gameplay.Component;
 using Gmtk2026.Gameplay.Message;
 using MonoDreams.Component;
 using MonoDreams.Component.Draw;
+using MonoDreams.Renderer;
 using MonoDreams.State;
 
 namespace Gmtk2026.Gameplay.Systems;
@@ -37,6 +38,14 @@ namespace Gmtk2026.Gameplay.Systems;
 /// </summary>
 public sealed class DebrisSystem : ISystem<GameState>
 {
+    /// <summary>The trip to the counter: long enough to see the coin travel, short enough that the number
+    /// still feels like it responds to the pickup.</summary>
+    private const float FlightSeconds = 0.42f;
+
+    /// <summary>Over the HUD's own widgets (0.95) but under the menu's band (0.97+), so a coin banks in
+    /// front of the counter and behind an open panel.</summary>
+    private const float FlightDepth = 0.955f;
+
     /// <summary>Cells wide for one coin stack — the terrain cell size, so a slot is a tile column.</summary>
     private const int StackColumnWidth = 8;
 
@@ -50,6 +59,8 @@ public sealed class DebrisSystem : ISystem<GameState>
     private readonly PlayerTuning _t;
     private readonly TerrainProbe _probe;
     private readonly Texture2D? _coinFalling;
+    private readonly Camera _camera;
+    private readonly HudAnchors _anchors;
     private readonly Texture2D? _coinIdle;
     private readonly Texture2D? _skeletonDead;
     private readonly Texture2D? _skullDead;
@@ -64,10 +75,13 @@ public sealed class DebrisSystem : ISystem<GameState>
 
     public bool IsEnabled { get; set; } = true;
 
-    public DebrisSystem(World world, PlayerTuning tuning, Texture2D pixel, TerrainProbe? probe = null,
+    public DebrisSystem(World world, PlayerTuning tuning, Texture2D pixel, Camera camera,
+        HudAnchors anchors, TerrainProbe? probe = null,
         Texture2D? coinFalling = null, Texture2D? coinIdle = null,
         Texture2D? skeletonDead = null, Texture2D? skullDead = null, Texture2D? lifeFire = null)
     {
+        _camera = camera;
+        _anchors = anchors;
         _world = world;
         _t = tuning;
         _pixel = pixel;
@@ -306,21 +320,93 @@ public sealed class DebrisSystem : ISystem<GameState>
             foreach (var coin in _coins.GetEntities())
             {
                 // Airborne coins count too: catching one on the way up is free and feels good.
-                if (Vector2.DistanceSquared(pos, coin.Get<TransformComponent>().Position) > radiusSquared)
-                    continue;
+                var coinPosition = coin.Get<TransformComponent>().Position;
+                if (Vector2.DistanceSquared(pos, coinPosition) > radiusSquared) continue;
                 taken += coin.Get<CoinComponent>().Value;
                 Release(coin);
-                _doomed.Add(coin);
+                LaunchFlight(coin, coinPosition);
             }
 
             if (taken > 0)
             {
-                loadout.Coins += taken;
-                Logger.Debug($"Collected {taken} coin(s) — {loadout.Coins} total.");
+                // The wallet is NOT credited here — CoinFlightSystem does it when the coin lands on the
+                // HUD counter. The sound is, though: the feedback belongs to the moment of touching it.
+                _world.Publish(new CoinCollected(pos, taken));
+                Logger.Debug($"Collected {taken} coin(s) — in flight to the counter.");
             }
             Sweep();
             return;
         }
+    }
+
+    /// <summary>
+    /// Turns a picked-up coin into a HUD-bound projectile: it stops being debris, moves onto the HUD target,
+    /// and restarts its spin.
+    ///
+    /// <para><b>The world→HUD conversion happens HERE, once.</b> The HUD target is screen space at the
+    /// virtual resolution, and the Main target is the same size with the camera transform applied, so the
+    /// mapping is <c>(world - camera) * zoom + centre</c> — the same transform a screenshot needs to find
+    /// anything. Converting once at pickup and then moving in HUD pixels is what stops the coin drifting as
+    /// the camera keeps following the player during the flight.</para>
+    ///
+    /// <para>Its size jumps to the HUD's own scale, so a coin lying on the ground and a coin arriving at the
+    /// counter are the same size on screen — they are the same object at two moments.</para>
+    /// </summary>
+    private void LaunchFlight(Entity coin, Vector2 worldPosition)
+    {
+        var value = coin.Get<CoinComponent>().Value;
+        coin.Remove<CoinComponent>();
+        coin.Remove<DebrisComponent>();
+
+        // The camera's OWN view matrix, not a hand-rolled (world - camera) * zoom: this is the exact
+        // transform the Main pass renders with, so the coin starts precisely where it was drawn.
+        var hud = Vector2.Transform(worldPosition, _camera.GetViewTransformationMatrix());
+
+        ref var transform = ref coin.Get<TransformComponent>();
+        transform.Position = hud;
+
+        var sprite = coin.Get<SpriteInfoComponent>();
+        sprite.AssetKey = CoinSprites.FallingKey;
+        sprite.SpriteSheet = _coinFalling ?? sprite.SpriteSheet;
+        sprite.Source = CoinSprites.CellRect(0);
+        sprite.Size = new Vector2(CoinSprites.Cell * GameplayLayers.HudPixelScale);
+        sprite.Origin = new Vector2(CoinSprites.Cell / 2f);
+        sprite.FlipHorizontally = false;
+        sprite.Color = Color.White;
+        sprite.Target = RenderTargetID.HUD;
+        sprite.LayerDepth = FlightDepth;
+        coin.Set(sprite);   // same notification rule as the DrawComponent below
+
+        // RE-SET, do not mutate through a ref. MasterRenderSystem picks its entities with a PREDICATE
+        // filter (`With((in DrawComponent e) => e.Target == source)`), and DefaultEcs only re-evaluates a
+        // predicate when the component is SET — a `ref` write changes the value without notifying anyone.
+        // Mutated in place, the coin kept its membership of the MAIN draw set while claiming Target=HUD, so
+        // the world pass drew it through the camera transform at HUD coordinates (far off screen) and the
+        // HUD pass never saw it at all. Everything about the entity looked right in a debugger; it simply
+        // rendered somewhere nobody was looking.
+        var draw = coin.Get<DrawComponent>();
+        draw.Target = RenderTargetID.HUD;
+        coin.Set(draw);
+
+        // Restart the flip from frame 0 — a coin that has been sitting on the floor glinting should spin
+        // again on the way up, which is the whole point of the trip.
+        coin.Set(new SpriteAnimationComponent
+        {
+            Frames = CoinSprites.Falling,
+            DefaultFrameDuration = CoinSprites.FallingFrameSeconds,
+            Loop = true,
+        });
+
+        // VISIBILITY, the whole reason the first version of this flew invisibly. SpritePrepSystem is
+        // [With(VisibleComponent)], and a world coin never sets that tag itself — CullingSystem grants it
+        // while the coin is on screen. The moment the transform becomes HUD coordinates, culling reads
+        // those as a WORLD position (far outside the view of the world) and strips the tag again, so prep
+        // skipped the coin and it travelled the whole way unseen. So: set the tag, and mark the coin
+        // CullingExempt so the culler stops arbitrating a sprite that is no longer in the world at all.
+        coin.Set<VisibleComponent>();
+        coin.Set<CullingExemptComponent>();
+
+        coin.Set(new CoinFlightComponent(hud, _anchors.CoinIcon, FlightSeconds, value));
     }
 
     /// <summary>A run can leave a LOT of small change lying in rooms behind you, and every piece is a

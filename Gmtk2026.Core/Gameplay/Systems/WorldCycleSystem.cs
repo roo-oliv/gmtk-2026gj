@@ -67,7 +67,7 @@ public sealed class WorldCycleSystem : ISystem<GameState>
             TextContent = "",
             Font = font,
             Color = Palette.StatsText,
-            Scale = 0.32f,
+            Scale = GameplayLayers.HudTextScale,
             IsRevealed = true,
             VisibleCharacterCount = int.MaxValue,
         });

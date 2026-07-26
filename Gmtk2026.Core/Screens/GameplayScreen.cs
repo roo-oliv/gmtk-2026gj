@@ -28,6 +28,7 @@ using MonoDreams.Renderer;
 using MonoDreams.Screen;
 using MonoDreams.State;
 using MonoDreams.System;
+using MonoDreams.System.Audio;
 using MonoDreams.System.Camera;
 using MonoDreams.System.Collision;
 using MonoDreams.System.Cursor;
@@ -77,11 +78,22 @@ public sealed class GameplayScreen : IGameScreen
     private readonly Gameplay.Generation.WorldSpec _worldSpec = new();
     private WorldGenSystem _worldGen = null!;
     private readonly PauseGate _pause = new();
+    /// <summary>The coarse block reduction of the world, shared by the menu's map page and the minimap so
+    /// the expensive part is done once and the two can never disagree.</summary>
+    private readonly WorldMapData _mapData = new();
+    /// <summary>Where HUD widgets are, for the things that aim at them (a collected coin flies to the
+    /// counter's icon, which moves as the number gains digits).</summary>
+    private readonly HudAnchors _hudAnchors = new();
     private readonly StatusLine _status = new();
     private readonly BitmapFont _font;
+    private readonly BitmapFont _boldFont;   // emphasis at the SAME pixel size — see GameplayLayers.FontKey
     private readonly Texture2D _pixel;
     private readonly Texture2D _witchAtlas;   // resolved once via the shared file: resolver
-    private readonly Texture2D _slashFxSheet; // the detached slash effect (crescent + trail)
+    private readonly Texture2D _slashFxSheet;   // the detached forward slash effect (crescent + trail)
+    private readonly Texture2D _upAttackSheet;  // the upward swing's body poses (its own 48x96 grid)
+    private readonly Texture2D _upSlashFxSheet; // and its effect, on the same grid
+    private readonly Texture2D _downAttackSheet;
+    private readonly Texture2D _downSlashFxSheet;
     private readonly Texture2D _adveSheet;    // terrain tileset + the decoration props
     // The hand-drawn bestiary and the coins it drops (EnemySprites / CoinSprites), all 1:1 art.
     private readonly Texture2D _skeleton;
@@ -91,6 +103,9 @@ public sealed class GameplayScreen : IGameScreen
     private readonly Texture2D _coinFalling;
     private readonly Texture2D _coinIdle;
     private readonly Texture2D _blueFire;     // the life meter AND the fires enemies shed on death
+    /// <summary>The shared `file:`/content key resolver. Held as a field because systems built in the
+    /// pipeline methods (ChestSystem skins a chest per dealt tier) need it after the ctor has returned.</summary>
+    private readonly Func<string, Texture2D> _resolveTexture;
     private ColliderDebugSystem _colliderDebug; // debug_colliders overlay; damage sites flash it
 
     /// <summary>debug_colliders: blink a collider white when an ATTACK lands on it. Late-bound —
@@ -128,7 +143,8 @@ public sealed class GameplayScreen : IGameScreen
         _mainTarget = new RenderTarget2D(graphicsDevice, vw, vh);
         _hudTarget = new RenderTarget2D(graphicsDevice, vw, vh);
 
-        _font = content.Load<BitmapFont>(PlaygroundScreen.FontKey);
+        _font = content.Load<BitmapFont>(GameplayLayers.FontKey);
+        _boldFont = content.Load<BitmapFont>(GameplayLayers.BoldFontKey);
         _pixel = new Texture2D(graphicsDevice, 1, 1);
         _pixel.SetData(new[] { Color.White });
 
@@ -137,8 +153,13 @@ public sealed class GameplayScreen : IGameScreen
         // texture loader/resolver serves the scene reader, the tile bake, and sprite animation.
         var fileTextures = GameplayLayers.CreateFileTextureLoader(graphicsDevice, content);
         var resolveTexture = GameplayLayers.CreateTextureResolver(content, fileTextures);
+        _resolveTexture = resolveTexture;
         _witchAtlas = resolveTexture(WitchSprites.AtlasKey);
         _slashFxSheet = resolveTexture(WitchSprites.FxKey);
+        _upAttackSheet = resolveTexture(WitchSprites.UpAttackKey);
+        _upSlashFxSheet = resolveTexture(WitchSprites.UpAttackFxKey);
+        _downAttackSheet = resolveTexture(WitchSprites.DownAttackKey);
+        _downSlashFxSheet = resolveTexture(WitchSprites.DownAttackFxKey);
         _adveSheet = resolveTexture(AdveSprites.SheetKey);
         _blueFire = resolveTexture(FireSprites.BlueKey);
         _skeleton = resolveTexture(EnemySprites.SkeletonKey);
@@ -168,9 +189,15 @@ public sealed class GameplayScreen : IGameScreen
             ["jump"] = _inputs.Jump,
             ["attack"] = _inputs.Attack,
             ["interact"] = _inputs.Interact,
-            ["inventory"] = _inputs.Inventory,
             ["reset"] = _inputs.Reset,
             ["timer"] = _inputs.TimerToggle,
+            // The menu pages, so a replay can open the map and the inventory — a map is a rendering
+            // feature, and a rendering feature that cannot be driven from a script cannot be checked
+            // by a screenshot.
+            ["map"] = _inputs.MenuMap,
+            ["inventory"] = _inputs.Inventory,
+            ["controls"] = _inputs.MenuControls,
+            ["close"] = _inputs.MenuClose,
         }, game);
         var inputSystem = new GameInputSystem(_inputs) { SkipHardwareRead = replay != null };
 
@@ -310,7 +337,21 @@ public sealed class GameplayScreen : IGameScreen
         // The whole game simulation FREEZES in Edit (the CORE_TENETS interaction matrix): the menu,
         // the pausable combat/physics block, the clock, and the run flow. In Play (the transport's
         // ▶, or a plain run) they run exactly as before.
-        p.Add("logic.menu", new InventoryMenuSystem(_world, _inputs, _pause, _tuning, _status, _font),
+        // The menu SHELL owns the pause it drives, so it cannot sit inside the gate — a gated menu
+        // could never reopen the world it stopped. Its pages follow it and draw only when their own tab
+        // is active; each is registered separately so the systems panel and the profiler see them.
+        p.Add("logic.menu", new MenuOverlaySystem(_world, _inputs, _pause, _font, _viewportManager), EditTimeBehavior.Freeze);
+        // Audio reacts to messages only, and every publisher is gated already, so a frozen world is
+        // silent without this system needing to know the freeze exists.
+        // Audio BACKEND. Without this registered, every PlaySoundRequest is published into a world nobody
+        // is listening to and the game is silently mute — the message is fire-and-forget, so nothing
+        // anywhere reports the omission. ContentAudioPlayer degrades to a no-op on a machine with no audio
+        // hardware (headless CI), so registering it is safe everywhere.
+        p.Add("audio", new AudioSystem(_world, new ContentAudioPlayer(_content)),
+            EditTimeBehavior.RunNormally);
+        p.Add("logic.sfx", new SoundEffectsSystem(_world), EditTimeBehavior.Freeze);
+        p.Add("logic.menu.map", new MapViewSystem(_world, _pause, _mapData), EditTimeBehavior.Freeze);
+        p.Add("logic.menu.inventory", new InventoryMenuSystem(_world, _pause, _tuning, _status, _font),
             EditTimeBehavior.Freeze);
         // The gameplay block as a NAMED GROUP, not one opaque composite (CORE_TENETS §9: "a screen
         // must never pre-build an opaque composite for anything it wants inspectable"). Each child
@@ -324,7 +365,7 @@ public sealed class GameplayScreen : IGameScreen
                 g.Add(name, new PausableSystem(system, _pause));
 
             Pausable("control", new PlayerControlSystem(_world, _inputs, _tuning));
-            Pausable("attack", new AttackSystem(_world, _inputs, _tuning, _pixel, FlashCollider));
+            Pausable("attack", new AttackSystem(_world, _inputs, _tuning, _pixel, FlashCollider, _slashFxSheet, _upSlashFxSheet, _downSlashFxSheet));
             Pausable("enemies", new EnemyBehaviorSystem(_world, _tuning));
             Pausable("velocity", new TransformVelocitySystem(_world, runner));
             Pausable("detection", detection);
@@ -332,7 +373,10 @@ public sealed class GameplayScreen : IGameScreen
             Pausable("playerContact", new PlayerContactSystem(_world));
             Pausable("enemyContact", new EnemyContactSystem(_world, _tuning, FlashCollider));
             Pausable("hazards", new HazardResponseSystem(_world, _tuning, FlashCollider, WorldBounds));
-            Pausable("chests", new ChestSystem(_world, _inputs, _tuning, _status, _pause));
+            Pausable("chests", new ChestSystem(_world, _inputs, _tuning, _status, _pause, _resolveTexture));
+            // The balloon is NOT pausable: it is a readout, and it should stay on screen (and correct)
+            // while the inventory the chest just filled is open over it.
+            g.Add("chestBalloon", new ChestBalloonSystem(_world, _tuning, _font, _pixel, _coinFalling));
             Pausable("items", new DroppedItemSystem(_world, _tuning, _status, _pause));
             Pausable("lifeFires", new LifeFireSystem(_world, _tuning));
             // Everything a hit knocks loose — coins, bodies, the shed life fire. It listens for
@@ -340,14 +384,21 @@ public sealed class GameplayScreen : IGameScreen
             // Impact specks (smashed bodies today). Sprites over the shared white pixel, so a burst
             // batches into draws that were happening anyway.
             Pausable("particles", new ParticleBurstSystem(_world, _pixel));
-            Pausable("debris", new DebrisSystem(_world, _tuning, _pixel,
+            // The flight is gated with gameplay: a coin should hang in the air while the world is frozen,
+            // like everything else, rather than quietly banking itself behind an open menu.
+            Pausable("coinFlight", new CoinFlightSystem(_world, _hudAnchors));
+            Pausable("debris", new DebrisSystem(_world, _tuning, _pixel, _camera, _hudAnchors,
                 coinFalling: _coinFalling, coinIdle: _coinIdle,
                 skeletonDead: _skeletonDead, skullDead: _skullDead, lifeFire: _blueFire));
             Pausable("enemySpawn", new EnemySpawnSystem(_world, _pixel, _skeleton, _skull));
             Pausable("playerAnim", new PlayerAnimationSystem(_world, _tuning));
-            Pausable("spriteAnim", new SpriteAnimationSystem(_world, resolveTexture));
+            // PRESENTATION, not gameplay: it keeps running through a chest's unlock ceremony (the world is
+            // frozen but the lid still has to swing) and stops once the panel is actually up. Gated like
+            // everything else, this would have frozen the animation the ceremony waits on — a deadlock.
+            g.Add("spriteAnim", new PausableSystem(
+                new SpriteAnimationSystem(_world, resolveTexture), _pause, runDuringCeremony: true));
         });
-        p.Add("logic.clock", new WorldClockSystem(_world, _inputs, _pause, _tuning, _font),
+        p.Add("logic.clock", new WorldClockSystem(_world, _inputs, _pause, _tuning, _boldFont),
             EditTimeBehavior.Freeze);
         p.Add("logic.cycle", new WorldCycleSystem(_world, _tuning, _status, _font),
             EditTimeBehavior.Freeze);
@@ -362,6 +413,9 @@ public sealed class GameplayScreen : IGameScreen
         p.AddGroup("camera", EditTimeBehavior.Freeze, g =>
         {
             g.Add("follow", new CameraFollowSystem(_world));
+            // BETWEEN follow and sync, deliberately: the shake rides on top of the follow's decision, and
+            // sync is the only writer of the live camera adapter (a shake there would break that invariant).
+            g.Add("shake", new CameraShakeSystem(_world));
             g.Add("sync", new CameraSyncSystem(_world, _camera, pixelSnap: true));
         });
 
@@ -369,7 +423,10 @@ public sealed class GameplayScreen : IGameScreen
         // re-projects screen-space TEXT into the camera frame — so it Freezes rather than sitting
         // glued to the editor window's corner; ▶ Play shows it where the player sees it.
         p.Add("hud.life", new LifeHudSystem(_world, _tuning, _blueFire), EditTimeBehavior.Freeze);
-        p.Add("hud.stats", new StatsHudSystem(_world, _font), EditTimeBehavior.RunNormally);
+        p.Add("hud.stats", new StatsHudSystem(_world, _font, _coinFalling, _hudAnchors), EditTimeBehavior.RunNormally);
+        // The minimap reads the SAME reduced world the menu's map page draws (WorldMapData), so the
+        // expensive reduction happens once per run for both.
+        p.Add("hud.minimap", new MiniMapSystem(_world, _pause, _mapData), EditTimeBehavior.RunNormally);
 
         if (_editor != null)
         {
@@ -421,7 +478,10 @@ public sealed class GameplayScreen : IGameScreen
             // entities pass through untouched.
             g.Add("sceneLayers", new SceneLayerSystem(_world));
             g.Add("ySort", new YSortSystem(_world, camera, _layers));
-            g.Add("textPrep", new TextPrepSystem(_world, pixelPerfectRendering: false));
+            // PIXEL ART, text half: the font is an 8px face drawn at WHOLE scales, so a fractional
+            // POSITION would smear it exactly as a fractional scale would — and centred text
+            // (the status line) lands on half pixels constantly. Both halves or neither.
+            g.Add("textPrep", new TextPrepSystem(_world, pixelPerfectRendering: true));
         });
 
         // debug_colliders (PlayerTuning.DebugColliders): the player / enemy / hazard collider
@@ -441,10 +501,18 @@ public sealed class GameplayScreen : IGameScreen
             p.Add("editor.overlayPrep", _editor.OverlayPrep, EditTimeBehavior.RunNormally);
         }
 
+        // TEXT SAMPLES NEAREST HERE, against the engine default of LinearClamp. That default is right
+        // for the font it was written for — a 72px face drawn at 0.24, where linear filtering hides the
+        // downsample — and wrong for this game's: PixelOperator8 is an 8px face drawn at WHOLE multiples
+        // (GameplayLayers.FontKey), so linear filtering does nothing but smear hard pixel edges into
+        // 2-3 grey steps. Measured before the change: a stem that should have been a solid 3px block
+        // read as `.:-=+++++++=-:.` across it.
         p.Add("renderMain", new MasterRenderSystem(spriteBatch, graphicsDevice, _world,
-            RenderTargetID.Main, _mainTarget, camera), EditTimeBehavior.RunNormally);
+            RenderTargetID.Main, _mainTarget, camera, textSampler: SamplerState.PointClamp),
+            EditTimeBehavior.RunNormally);
         p.Add("renderHUD", new MasterRenderSystem(spriteBatch, graphicsDevice, _world,
-            RenderTargetID.HUD, _hudTarget), EditTimeBehavior.RunNormally);
+            RenderTargetID.HUD, _hudTarget, textSampler: SamplerState.PointClamp),
+            EditTimeBehavior.RunNormally);
         if (_editor != null)
             p.Add("editor.renderChrome", _editor.ChromeRender, EditTimeBehavior.RunNormally);
 
@@ -519,8 +587,6 @@ public sealed class GameplayScreen : IGameScreen
     {
         var player = GameplayFactory.CreatePlayer(_world, new Vector2(120, -100), _pixel, _tuning, _witchAtlas);
         if (_slashFxSheet != null) GameplayFactory.CreateSlashFx(_world, _slashFxSheet, player);
-        GameplayFactory.CreateSlashFlash(_world, _pixel);
-        GameplayFactory.CreateControlsHint(_world, _font);
         if (_editorEnabled) AttachHudLayer();
     }
 

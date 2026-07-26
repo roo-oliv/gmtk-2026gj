@@ -1,7 +1,9 @@
 using System;
+using Microsoft.Xna.Framework;
 using DefaultEcs;
 using DefaultEcs.System;
 using Gmtk2026.Gameplay.Component;
+using Gmtk2026.Gameplay.Message;
 using MonoDreams.Component.Draw;
 using MonoDreams.Component.Physics;
 using MonoDreams.State;
@@ -24,10 +26,16 @@ public sealed class PlayerAnimationSystem : ISystem<GameState>
     private readonly EntitySet _players;
     private readonly PlayerTuning _t;
 
+    /// <summary>Wall-contact edge, so sliding down a wall makes ONE sound, not sixty.</summary>
+    private readonly World _world;
+
+    private bool _wasOnWall;
+
     public bool IsEnabled { get; set; } = true;
 
     public PlayerAnimationSystem(World world, PlayerTuning tuning)
     {
+        _world = world;
         _players = world.GetEntities()
             .With<PlayerStateComponent>()
             .With<VelocityComponent>()
@@ -50,7 +58,18 @@ public sealed class PlayerAnimationSystem : ISystem<GameState>
 
             s.TakeoffAnimSeconds = Math.Max(0, s.TakeoffAnimSeconds - dt);
             s.LandAnimSeconds = Math.Max(0, s.LandAnimSeconds - dt);
-            if (s.Grounded && !s.AnimWasGrounded) s.LandAnimSeconds = WitchSprites.LandSeconds;
+            if (s.Grounded && !s.AnimWasGrounded)
+            {
+                s.LandAnimSeconds = WitchSprites.LandSeconds;
+                // This system already owns the airborne->grounded edge for its own clip change, so it is
+                // the honest place to announce a landing rather than re-deriving the edge elsewhere.
+                _world.Publish(new PlayerLanded(OnWall: false));
+            }
+            else if (!s.Grounded && (s.WallLeft || s.WallRight) && !_wasOnWall)
+            {
+                _world.Publish(new PlayerLanded(OnWall: true));
+            }
+            _wasOnWall = !s.Grounded && (s.WallLeft || s.WallRight);
             if (!s.Grounded && s.AnimWasGrounded && vy < 0) s.TakeoffAnimSeconds = WitchSprites.TakeoffSeconds;
             s.AnimWasGrounded = s.Grounded;
 
@@ -60,9 +79,15 @@ public sealed class PlayerAnimationSystem : ISystem<GameState>
             {
                 var elapsed = _t.AttackWindupSeconds + _t.AttackCrescentSeconds + _t.AttackTrailSeconds
                               - s.SwingTimer;
-                clip = elapsed < _t.AttackWindupSeconds ? WitchSprites.ClipAttackWindup
-                    : elapsed < _t.AttackWindupSeconds + _t.AttackCrescentSeconds ? WitchSprites.ClipAttackSwing
-                    : WitchSprites.ClipAttackRecover;
+                // Same three phases whichever way she swings; which SHEET they come from is the kind.
+                var phase = elapsed < _t.AttackWindupSeconds ? 0
+                    : elapsed < _t.AttackWindupSeconds + _t.AttackCrescentSeconds ? 1 : 2;
+                clip = s.SwingKind switch
+                {
+                    SwingKind.Up => WitchSprites.ClipUpAttackWindup + phase,
+                    SwingKind.Down => WitchSprites.ClipDownAttackWindup + phase,
+                    _ => WitchSprites.ClipAttackWindup + phase,
+                };
                 facing = s.SwingDir;
             }
             else if (!s.Grounded) clip = s.TakeoffAnimSeconds > 0 ? WitchSprites.ClipJumpTakeoff : AirClip(vy);
@@ -82,8 +107,22 @@ public sealed class PlayerAnimationSystem : ISystem<GameState>
             anim.Time = 0;
             anim.FrameIndex = -1; // apply the new clip's first frame this very frame
 
+            // The up-attack clips draw from a sheet with a different cell size, so the SIZE and ORIGIN move
+            // with the clip. Without this her feet jump ~48px the instant an up-swing starts.
             ref var sprite = ref player.Get<SpriteInfoComponent>();
-            sprite.Origin = left ? WitchSprites.OriginLeft : WitchSprites.OriginRight;
+            if (WitchSprites.IsVerticalAttackClip(clip))
+            {
+                sprite.Size = new Vector2(WitchSprites.VertCellWidth, WitchSprites.VertCellHeight);
+                var up = WitchSprites.IsUpAttackClip(clip);
+                sprite.Origin = up
+                    ? (left ? WitchSprites.UpOriginLeft : WitchSprites.UpOriginRight)
+                    : (left ? WitchSprites.DownOriginLeft : WitchSprites.DownOriginRight);
+            }
+            else
+            {
+                sprite.Size = new Vector2(WitchSprites.CellWidth, WitchSprites.CellHeight);
+                sprite.Origin = left ? WitchSprites.OriginLeft : WitchSprites.OriginRight;
+            }
         }
     }
 

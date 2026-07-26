@@ -72,6 +72,35 @@ public static class GameplayLayers
     public const int HudPixelScale = 3;
 
     /// <summary>
+    /// The game font: PixelOperator8, an <b>8 pixel</b> face (baked from its TTF by
+    /// <c>tools/build-bitmap-font.py</c> — drop a .ttf, run it, and the pipeline builds the pair).
+    ///
+    /// <para><b>Text obeys the pixel rule too, and it did not before.</b> The previous font was a 72px
+    /// face drawn at scales like 0.24 and 0.3 — a fractional downsample, which is precisely the fake-pixel
+    /// blur <see cref="CameraZoom"/> exists to prevent, applied to every glyph on screen. An 8px face scaled by
+    /// a WHOLE number cannot blur: <see cref="HudTextScale"/> is <see cref="HudPixelScale"/> itself, so a
+    /// glyph pixel is exactly as big as a terrain pixel.</para>
+    ///
+    /// <para><b>Bold is the emphasis mechanism, not a bigger size.</b> With one pixel size available,
+    /// hierarchy comes from weight and colour rather than from scaling text to fractional sizes; the one
+    /// exception is the countdown (<see cref="HeadlineTextScale"/>), which is the run and is allowed to
+    /// dominate at a larger WHOLE multiple.</para>
+    /// </summary>
+    public const string FontKey = "Fonts/PixelOperator8-fnt";
+    public const string BoldFontKey = "Fonts/PixelOperator8-Bold-fnt";
+
+    /// <summary>HUD text scale — the same integer as <see cref="HudPixelScale"/>, so text and HUD art
+    /// share one pixel size.</summary>
+    public const int HudTextScale = HudPixelScale;
+
+    /// <summary>Menu body text. Denser than the HUD because a panel holds paragraphs, and still a whole
+    /// multiple; there is no art inside the panel for it to disagree with.</summary>
+    public const int MenuTextScale = 2;
+
+    /// <summary>The countdown only. Twice the HUD, still exact.</summary>
+    public const int HeadlineTextScale = HudPixelScale * 2;
+
+    /// <summary>
     /// The gameplay markers as palette trigger types — the Tiled-style "colliders and gameplay on
     /// their own layer, separate from art" workflow. Prefixes REUSE the generator's
     /// <c>EntityInfo.Type</c> strings; colliders reuse its layers; the <c>Configure</c> hook

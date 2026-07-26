@@ -80,16 +80,23 @@ public static class GameplayFactory
         return player;
     }
 
-    /// <summary>The detached forward-slash effect (crescent + trail off the witch FX sheet), one
-    /// per world: frame-stepped by <c>AttackSystem</c> through each swing with the direction
-    /// locked at the press, transparent between swings. Transform-parented to the player (matrix
-    /// link only — lifecycle stays standalone), and sharing the atlas cell geometry and origins,
-    /// so it follows without lag and recomposes the original combined frames exactly.</summary>
+    /// <summary>The detached slash effect (crescent + trail; the forward sheet by default, swapped to the
+    /// upward pair per swing), one per world: frame-stepped by <c>AttackSystem</c> through each swing with
+    /// the direction locked at the press, transparent between swings, and sharing the cell geometry and
+    /// origins of the sheet it is drawing from so it recomposes the artist's combined frames exactly.
+    ///
+    /// <para>It lives in WORLD space, pinned where the swing was cast — see the note below.</para></summary>
     public static Entity CreateSlashFx(World world, Texture2D fxSheet, Entity player)
     {
         var fx = world.CreateEntity();
         fx.Set(new EntityInfoComponent("SlashFx"));
-        fx.Set(new TransformComponent(Vector2.Zero) { Parent = player.Get<TransformComponent>() });
+        // NOT parented to the player. A cast slash is a thing in the WORLD, and it is pinned there by
+        // AttackSystem the moment the damaging window opens — the same instant, and the same position, the
+        // hitbox anchors to. Parented (as this was), the effect slid along with the player while the damage
+        // stayed behind: you saw the crescent over an enemy that could not be hit, and the swing landed on
+        // air you had already left. Locking the direction was never enough; the POSITION is what makes the
+        // visual a promise the hitbox keeps.
+        fx.Set(new TransformComponent(Vector2.Zero));
         fx.Set(new SpriteInfoComponent
         {
             SpriteSheet = fxSheet,
@@ -106,44 +113,13 @@ public static class GameplayFactory
         return fx;
     }
 
-    /// <summary>The sword-slash flash: one quad, posed and faded by <c>AttackSystem</c> per swing.</summary>
-    public static Entity CreateSlashFlash(World world, Texture2D pixel)
-    {
-        var flash = world.CreateEntity();
-        flash.Set(new EntityInfoComponent("SlashFlash"));
-        flash.Set(new TransformComponent(Vector2.Zero));
-        flash.Set(new SpriteInfoComponent
-        {
-            SpriteSheet = pixel,
-            Source = new Rectangle(0, 0, 1, 1),
-            Size = Vector2.Zero,
-            Origin = new Vector2(0.5f, 0.5f),
-            Color = Color.Transparent,
-            Target = RenderTargetID.Main,
-            LayerDepth = 0.75f,
-        });
-        flash.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
-        flash.Set(new SlashFlashComponent());
-        return flash;
-    }
+    // CreateSlashFlash lived here: a white quad standing in for the vertical slashes' missing art. All
+    // three swings are drawn now, so the placeholder is gone rather than sitting unused next to the real
+    // effect — one way to attack, one thing that draws it.
 
-    /// <summary>Static controls hint, bottom-left of the HUD.</summary>
-    public static void CreateControlsHint(World world, BitmapFont font)
-    {
-        var hint = world.CreateEntity();
-        hint.Set(new EntityInfoComponent("ControlsHint"));
-        hint.Set(new TransformComponent(new Vector2(28, 688)));
-        hint.Set(new DynamicTextComponent
-        {
-            Target = RenderTargetID.HUD,
-            LayerDepth = 0.95f,
-            TextContent = "A/D MOVE  SPACE JUMP  J/CLICK ATTACK  E OPEN CHEST  TAB INVENTORY  R RESET",
-            Font = font,
-            Color = Palette.HintText,
-            Scale = 0.26f,
-            IsRevealed = true,
-            VisibleCharacterCount = int.MaxValue,
-        });
-        hint.Set<VisibleComponent>();
-    }
+    // The bottom-left controls hint used to live here — one crammed line
+    // ("A/D MOVE  SPACE JUMP  J/CLICK ATTACK  E OPEN CHEST  TAB INVENTORY  R RESET") holding a
+    // permanent strip of screen for something a player reads once and then never looks at again, while
+    // being too short to explain any of it. The menu's Controls page (H) replaced it: it has the room
+    // to say what each key actually does, and it costs nothing when closed.
 }

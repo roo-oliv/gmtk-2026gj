@@ -4,6 +4,7 @@ using System.Linq;
 using DefaultEcs;
 using DefaultEcs.System;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Gmtk2026.Gameplay.Component;
 using Gmtk2026.Gameplay.Input;
 using Gmtk2026.Gameplay.Message;
@@ -27,6 +28,7 @@ public sealed class ChestSystem : ISystem<GameState>
     private const int HighCount = 3, MediumCount = 5, LowCount = 10;
     private const int HighCost = 25, MediumCost = 12, LowCost = 5;
 
+    private readonly World _world;
     private readonly EntitySet _spots;
     private readonly EntitySet _players;
     private readonly GameInputs _inputs;
@@ -34,13 +36,17 @@ public sealed class ChestSystem : ISystem<GameState>
     private readonly StatusLine _status;
     private readonly PauseGate _pause;
     private readonly IDisposable _resetSubscription;
+    private readonly Func<string, Texture2D> _resolveTexture;
     private Random _rng;
     private bool _dealt;
 
     public bool IsEnabled { get; set; } = true;
 
-    public ChestSystem(World world, GameInputs inputs, PlayerTuning tuning, StatusLine status, PauseGate pause)
+    public ChestSystem(World world, GameInputs inputs, PlayerTuning tuning, StatusLine status,
+        PauseGate pause, Func<string, Texture2D> resolveTexture)
     {
+        _world = world;
+        _resolveTexture = resolveTexture;
         _spots = world.GetEntities().With<ChestSpawnComponent>().With<TransformComponent>().AsSet();
         _players = world.GetEntities()
             .With<PlayerStateComponent>()
@@ -98,18 +104,31 @@ public sealed class ChestSystem : ISystem<GameState>
             else if (i < HighCount + MediumCount + LowCount) (tier, cost) = ('L', LowCost);
             else
             {
-                // Surplus spot this run: no chest here.
+                // Surplus spot this run: no chest here. Hide it rather than skin it — the marker entity
+                // stays so the next deal can use it.
                 spot.Remove<ChestComponent>();
-                Tint(spot, Color.Transparent);
+                spot.Remove<SpriteAnimationComponent>();
+                if (spot.Has<SpriteInfoComponent>())
+                {
+                    ref var hidden = ref spot.Get<SpriteInfoComponent>();
+                    hidden.Color = Color.Transparent;
+                }
                 continue;
             }
 
             spot.Set(new ChestComponent(tier, cost));
-            Tint(spot, TierColor(tier));
+            Skin(spot, tier, ChestSprites.LockedFrame);
             dealtCount++;
         }
 
         _dealt = true;
+        // Positions at Debug: chest placement is the one thing about a run you cannot see from a
+        // screenshot (a chest three rooms away is invisible), and "why is there no chest near me" is
+        // otherwise unanswerable.
+        foreach (var spot in spots)
+            if (spot.Has<ChestComponent>())
+                Logger.Debug($"[chest] {spot.Get<ChestComponent>().Tier} " +
+                             $"({spot.Get<ChestComponent>().Cost} coins) at {spot.Get<TransformComponent>().Position}");
         Logger.Info($"Chests dealt: {dealtCount} across {spots.Count} spots (3H/5M/10L budget).");
     }
 
@@ -124,7 +143,7 @@ public sealed class ChestSystem : ISystem<GameState>
             foreach (var spot in _spots.GetEntities())
             {
                 if (!spot.Has<ChestComponent>() || spot.Get<ChestComponent>().Opened) continue;
-                var dist = Vector2.Distance(pos, spot.Get<TransformComponent>().Position);
+                var dist = Vector2.Distance(pos, ChestAnchor(spot));
                 if (dist < bestDist)
                 {
                     bestDist = dist;
@@ -144,32 +163,61 @@ public sealed class ChestSystem : ISystem<GameState>
 
             loadout.Coins -= chest.Cost;
             chest.Opened = true;
-            Tint(best, Palette.ChestOpened);
+            Unlock(best, chest.Tier);
+            _world.Publish(new ChestOpened(best.Get<TransformComponent>().Position, chest.Tier));
 
             var item = Items.Roll(chest.Tier, _rng);
             loadout.Carried.Add(item);
             loadout.Recompute();
-            _pause.MenuOpen = true; // new item → auto-open the inventory (time freezes)
-            _status.Show($"GOT {item.Name} [{item.Tier}]"); // stats live on the auto-opened menu
+            // Freeze NOW, show the inventory LATER: the world stops on the spot, the lock breaks off and
+            // the lid swings in full view, and only then does the panel come up — on the Inventory tab,
+            // where the item that just landed is.
+            _pause.BeginCeremony(ChestSprites.UnlockSeconds, MenuTab.Inventory);
+            _status.Show($"GOT {item.Name} [{item.Tier}]"); // stats live on the menu that follows
             Logger.Info($"Chest ({chest.Tier}) opened for {chest.Cost}: {item.Name} [{item.Tier}] " +
                         $"— power x{loadout.DamageMultiplier:0.00}, coins {loadout.Coins}. " +
-                        "Inventory auto-opened.");
+                        "inventory opens after the unlock plays.");
             return;
         }
     }
 
-    private static Color TierColor(char tier) => tier switch
-    {
-        'H' => Palette.ChestHigh,
-        'M' => Palette.ChestMedium,
-        _ => Palette.ChestLow,
-    };
+    /// <summary>The point the activation region measures from: the chest's BASE, not its transform. The
+    /// region is therefore centred on the chest horizontally and starts at its bottom vertically.</summary>
+    private static Vector2 ChestAnchor(Entity spot) =>
+        spot.Get<TransformComponent>().Position + new Vector2(0, ChestSprites.BaseOffset);
 
-    private static void Tint(Entity spot, Color color)
+    /// <summary>
+    /// Skins a dealt spot with its tier's chest art at a FIXED frame — locked when dealt, opened when the
+    /// run already opened it. The marker's placeholder quad is replaced outright: source rect, size and
+    /// origin all come from <c>ChestSprites</c>, and the tint goes back to white so the art shows its own
+    /// colours instead of the tier colour the quad used to encode (the material now says the tier).
+    /// </summary>
+    private void Skin(Entity spot, char tier, int frame)
     {
         if (!spot.Has<SpriteInfoComponent>()) return;
         ref var sprite = ref spot.Get<SpriteInfoComponent>();
-        sprite.Color = color;
+        sprite.AssetKey = ChestSprites.Key(tier);
+        sprite.SpriteSheet = _resolveTexture(ChestSprites.Key(tier));
+        sprite.Source = ChestSprites.CellRect(frame);
+        sprite.Size = new Vector2(ChestSprites.CellWidth, ChestSprites.CellHeight);
+        sprite.Origin = ChestSprites.Origin;
+        sprite.Color = Color.White;
+        spot.Remove<SpriteAnimationComponent>();   // a dealt chest is a still frame until it is unlocked
+    }
+
+    /// <summary>Plays the unlock strip once. <c>Loop = false</c> means the system holds the last frame and
+    /// stops on its own, so "opened" needs no follow-up state — and a chest reloaded as already-open is
+    /// simply skinned to the last frame instead (see <see cref="Skin"/>).</summary>
+    private void Unlock(Entity spot, char tier)
+    {
+        if (!spot.Has<SpriteInfoComponent>()) return;
+        Skin(spot, tier, ChestSprites.OpenedFrame);
+        spot.Set(new SpriteAnimationComponent
+        {
+            Frames = ChestSprites.Clip(tier),
+            DefaultFrameDuration = ChestSprites.FrameSeconds,
+            Loop = false,
+        });
     }
 
     public void Dispose()

@@ -22,10 +22,18 @@ public static class CoinSprites
     public const string IdleKey = "file:Art/Characters/idle_coin.png";
 
     public const int Cell = 32;
+
+    /// <summary>The coin's actual INK inside the cell — 6x6 at the centre, measured off the sheet. The
+    /// cell is mostly transparent margin, so anything laying a coin out beside text (the HUD counter, the
+    /// chest balloon) must size against this rather than against <see cref="Cell"/>.</summary>
+    public const int InkSize = 6;
     public const int Frames = 7;
 
-    /// <summary>Fast while tumbling (it is a spin), slower at rest (it is a glint).</summary>
-    public const float FallingFrameSeconds = 0.06f;
+    /// <summary>Fast while tumbling (it is a spin), slower at rest (it is a glint). The tumble runs at
+    /// 0.06s / 1.75 — 75% faster than the first pass, which read as a lazy wobble rather than a spin.
+    /// The same clip drives the coin in the HUD counter and in the chest balloon, so they speed up with
+    /// it, which is what keeps a coin looking like one coin wherever it appears.</summary>
+    public const float FallingFrameSeconds = 0.0343f;
     public const float IdleFrameSeconds = 0.14f;
 
     /// <summary>Bottom-edge origins inside the cell — see the class doc.</summary>

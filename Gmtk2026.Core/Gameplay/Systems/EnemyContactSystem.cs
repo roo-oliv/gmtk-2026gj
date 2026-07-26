@@ -61,6 +61,8 @@ public sealed class EnemyContactSystem : ISystem<GameState>
             var health = player.Get<HealthComponent>();
             health.Current -= brain.ContactDamage;
             _flashCollider?.Invoke(player);
+            _world.Publish(new PlayerDamaged(player.Get<TransformComponent>().Position,
+                brain.ContactDamage));
             Logger.Info($"Hit by {brain.Kind} (-{brain.ContactDamage:0} fires → " +
                         $"{Math.Max(0, health.Current):0} points).");
 

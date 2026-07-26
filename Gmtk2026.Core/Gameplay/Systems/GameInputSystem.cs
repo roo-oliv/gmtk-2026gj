@@ -10,7 +10,8 @@ namespace Gmtk2026.Gameplay.Systems;
 /// Polls keyboard AND mouse into the shared <see cref="GameInputs"/> once per frame (each action's
 /// edge state must be updated exactly once, so one system owns both devices). Bindings:
 /// A/D or arrows move (with W/S/up/down aiming slashes) · Space jump · J/C/X or left click attack ·
-/// E interact (open chests) · Tab/I inventory · R reset · T debug-pause the clock.
+/// E interact (open chests) · R reset · T debug-pause the clock · P/M/Esc map · I/Tab inventory ·
+/// H controls · Esc close (the menu pages — see <c>MenuOverlaySystem</c>).
 /// </summary>
 public sealed class GameInputSystem(GameInputs inputs) : ISystem<GameState>
 {
@@ -35,9 +36,21 @@ public sealed class GameInputSystem(GameInputs inputs) : ISystem<GameState>
                 || keyboard.IsKeyDown(Keys.C) || keyboard.IsKeyDown(Keys.X),
             state);
         inputs.Interact.Update(keyboard.IsKeyDown(Keys.E), state);
-        inputs.Inventory.Update(keyboard.IsKeyDown(Keys.Tab) || keyboard.IsKeyDown(Keys.I), state);
         inputs.Reset.Update(keyboard.IsKeyDown(Keys.R), state);
         inputs.TimerToggle.Update(keyboard.IsKeyDown(Keys.T), state);
+
+        // Menu pages. Esc is bound BOTH to the map (it opens there, per the spec) and to MenuClose,
+        // which wins when the menu is already up — so Esc is always the way out, whatever page shows.
+        inputs.MenuMap.Update(
+            keyboard.IsKeyDown(Keys.M) || keyboard.IsKeyDown(Keys.P) || keyboard.IsKeyDown(Keys.Escape),
+            state);
+        // NO TAB BINDING. Tab is a browser shortcut (it moves focus out of the canvas), so on the web
+        // build it would take the player out of the game instead of opening the inventory.
+        inputs.Inventory.Update(keyboard.IsKeyDown(Keys.I), state);
+        inputs.MenuControls.Update(keyboard.IsKeyDown(Keys.H), state);
+        inputs.MenuClose.Update(keyboard.IsKeyDown(Keys.Escape), state);
+        inputs.MenuPrev.Update(keyboard.IsKeyDown(Keys.Left), state);
+        inputs.MenuNext.Update(keyboard.IsKeyDown(Keys.Right), state);
     }
 
     public void Dispose() => GC.SuppressFinalize(this);

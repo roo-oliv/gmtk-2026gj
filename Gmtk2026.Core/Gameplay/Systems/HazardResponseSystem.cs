@@ -93,6 +93,7 @@ public sealed class HazardResponseSystem : ISystem<GameState>
             var health = player.Get<HealthComponent>();
             health.Current -= _t.ThornDamage;
             _flashCollider?.Invoke(player);
+            _world.Publish(new PlayerDamaged(player.Get<TransformComponent>().Position, _t.ThornDamage));
             Logger.Info($"{(escaped ? "Fell out of the world!" : "Thorns!")} -{_t.ThornDamage:0} fires → " +
                         $"{Math.Max(0, health.Current):0} points.");
 

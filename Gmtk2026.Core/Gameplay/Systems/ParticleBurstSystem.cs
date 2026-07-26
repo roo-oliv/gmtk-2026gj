@@ -27,19 +27,29 @@ namespace Gmtk2026.Gameplay.Systems;
 /// probe the ground — it flies through the floor and dies. It is a flourish, and it is priced like one.
 /// </para>
 ///
-/// <para><b>No RNG.</b> Directions come from the speck's index (an even fan) and the burst's own
-/// position (the salt that stops two bursts looking identical), so a replay of the same run looks the
-/// same twice.</para>
+/// <para><b>Two shapes, one system.</b> By default a burst is a radial FAN (something came apart). Give it
+/// <c>ParticleBurst.Along</c> and it becomes a LINE — specks spread along that vector and fly along it,
+/// which is what the attack spark is: a short tilted streak at the point of contact rather than a puff.
+/// Extending the message beat adding a second particle system, per the engine's rule against forking a
+/// pipeline for a variant.</para>
+///
+/// <para><b>No RNG.</b> Directions come from the speck's index (an even fan, or its position along the
+/// line) and the burst's own position (the salt that stops two fans looking identical), so a replay of the
+/// same run looks the same twice.</para>
 /// </summary>
 public sealed class ParticleBurstSystem : ISystem<GameState>
 {
-    /// <summary>Specks fall a little so a burst reads as debris rather than a firework — well under the
-    /// player's gravity, because they only live for a third of a second.</summary>
+    /// <summary>Base fall, scaled per burst by <c>ParticleBurst.GravityScale</c>. Well under the player's
+    /// gravity even at full strength, because a speck only lives a third of a second.</summary>
     private const float Gravity = 420f;
 
     /// <summary>Hard ceiling on live specks. Smashing a row of bodies should not be able to turn into
     /// thousands of entities; past this a burst is simply skipped (nobody misses the tenth one).</summary>
     private const int MaxLive = 240;
+
+    /// <summary>Fraction of a speck's life spent fading. Above this it draws at full strength — see the
+    /// fade in Update for why a plain linear ramp made short bursts read as absent.</summary>
+    private const float FadeTail = 0.45f;
 
     private readonly World _world;
     private readonly EntitySet _particles;
@@ -68,15 +78,37 @@ public sealed class ParticleBurstSystem : ISystem<GameState>
         // An even fan, rotated by a per-position salt, with the speed alternating so the cloud is not a
         // perfect ring. Enough variety to read as scattering; no randomness to have to reproduce.
         var salt = MathF.Abs(burst.Position.X * 0.017f + burst.Position.Y * 0.011f) % MathF.Tau;
+        var line = burst.Along != Vector2.Zero;
+        var alongUnit = line ? Vector2.Normalize(burst.Along) : Vector2.Zero;
+        // The line's perpendicular, for the small sideways scatter that keeps a streak from being a
+        // single-pixel-thick row.
+        var across = new Vector2(-alongUnit.Y, alongUnit.X);
+
         for (var i = 0; i < burst.Count; i++)
         {
-            var angle = salt + i * MathF.Tau / burst.Count;
-            var speed = burst.Speed * (i % 3 == 0 ? 1f : i % 3 == 1 ? 0.7f : 0.45f);
-            var velocity = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * speed;
+            Vector2 origin, velocity;
+            if (line)
+            {
+                // Spread along the streak: position walks the segment end to end, velocity follows it,
+                // sign-alternating so specks throw both ways off the impact rather than all one way.
+                var t = burst.Count > 1 ? i / (float)(burst.Count - 1) - 0.5f : 0f;
+                origin = burst.Position + burst.Along * t;
+                var direction = i % 2 == 0 ? 1f : -1f;
+                var speed = burst.Speed * (0.45f + 0.55f * MathF.Abs(t) * 2f);
+                velocity = alongUnit * direction * speed
+                           + across * ((i % 3) - 1) * burst.Speed * 0.18f;
+            }
+            else
+            {
+                var angle = salt + i * MathF.Tau / burst.Count;
+                var speed = burst.Speed * (i % 3 == 0 ? 1f : i % 3 == 1 ? 0.7f : 0.45f);
+                origin = burst.Position;
+                velocity = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * speed;
+            }
 
             var speck = _world.CreateEntity();
             speck.Set(new EntityInfoComponent("Particle"));
-            speck.Set(new TransformComponent(burst.Position));
+            speck.Set(new TransformComponent(origin));
             speck.Set(new SpriteInfoComponent
             {
                 SpriteSheet = _pixel,
@@ -88,7 +120,8 @@ public sealed class ParticleBurstSystem : ISystem<GameState>
                 LayerDepth = 0.72f, // over the actors: it is the topmost thing in the moment it exists
             });
             speck.Set(new DrawComponent { Type = DrawElementType.Sprite, Target = RenderTargetID.Main });
-            speck.Set(new ParticleComponent(velocity, burst.Seconds, burst.Color));
+            speck.Set(new ParticleComponent(velocity, burst.Seconds, burst.Color,
+                burst.GravityScale, burst.Drag));
         }
     }
 
@@ -113,14 +146,22 @@ public sealed class ParticleBurstSystem : ISystem<GameState>
                 continue;
             }
 
-            particle.Velocity.Y += Gravity * dt;
+            // Drag first, then gravity, both per-burst: debris coasts and falls, a spark shoots out,
+            // arrests, and barely droops. One integrator, two characters.
+            if (particle.Drag > 0f) particle.Velocity /= 1f + particle.Drag * dt;
+            particle.Velocity.Y += Gravity * particle.GravityScale * dt;
             var transform = speck.Get<TransformComponent>();
             transform.Position += particle.Velocity * dt;
 
-            // Fade out over the fuse, so a burst dissolves instead of blinking off. Scaling the whole
-            // colour (not just its alpha) is the premultiplied-alpha-correct fade the slash flash uses.
+            // HOLD, then fade. A straight Remaining/Total ramp spends the whole life dimming, which on a
+            // 0.2s burst means the specks are past half brightness almost immediately — measurably the
+            // reason the hit spark read as "not there": it was drawn, faintly, for most of its existence.
+            // Full strength for the first stretch and a fade only over the last FadeTail of the fuse keeps
+            // a burst solid enough to register, and it still dissolves rather than blinking off.
+            // Scaling the whole colour (not just alpha) is the premultiplied-correct fade the slash uses.
+            var life = particle.Remaining / particle.Total;
             ref var sprite = ref speck.Get<SpriteInfoComponent>();
-            sprite.Color = particle.Tint * (particle.Remaining / particle.Total);
+            sprite.Color = particle.Tint * MathF.Min(1f, life / FadeTail);
         }
         Sweep();
     }

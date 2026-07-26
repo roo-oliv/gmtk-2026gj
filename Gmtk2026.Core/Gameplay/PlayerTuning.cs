@@ -80,8 +80,29 @@ public sealed class PlayerTuning
     // The rework roughly doubled that reach (+46 -> +60), which was the point: the up/down swings
     // reach ~75px (SlashOffset 48 + half of SlashSize.Y), and a forward swing that stopped at 46 was
     // the odd one out.
-    public Vector2 ForwardSlashSize = new(56, 36);
-    public Vector2 ForwardSlashCenter = new(32, -10);
+    // 60 wide, not 56: the UNION of the crescent (x +5..+60 from her centre) and the trail (+42..+64), so
+    // the whole drawn arc can connect now that the trail damages. Height already covered both.
+    public Vector2 ForwardSlashSize = new(60, 36);
+
+    // The UPWARD swing's damage box. Measured off witch-attack-up-fx.png as the UNION of both drawn
+    // frames, since the trail damages too: the crescent spans x -19..+23 and reaches 64px above her
+    // centre, the trail 14px left to 17px right and 70px up. Taken symmetrically in x (+-23) so the box
+    // does not depend on which way she happens to face — an upward swing is not aimed left or right — and
+    // tall enough to cover the higher of the two frames.
+    //
+    // The first version of this was 34x46 centred 30px up, sized off a glance at the art rather than a
+    // measurement: it fell 17px short of even the CRESCENT's reach, so the top of the visible burst
+    // could not hit anything.
+    public Vector2 UpSlashSize = new(46, 62);
+    public float UpSlashCenterY = -39f;
+
+    // The DOWNWARD swing's box, measured off witch-attack-down-fx.png the same way: the crescent spans
+    // x -19..+23 and reaches 62px below her centre, the trail 46..68px below. Union, symmetric in x.
+    public Vector2 DownSlashSize = new(46, 62);
+    public float DownSlashCenterY = 38f;
+    // +34, not +32: with the trail damaging, the box has to reach the trail's far edge (+64 from her
+    // centre, 4px past the crescent's +60), and a 60-wide box centred at +32 would stop at +62.
+    public Vector2 ForwardSlashCenter = new(34, -10);
     public bool ShowAttackHitbox = false;     // debug: outline the swing's hitbox while it's live
     // debug_colliders: outline the player / enemy / hazard colliders at all times, blinking WHITE
     // for a moment on every registered contact (drives ColliderDebugSystem — see GameplayScreen).
@@ -94,7 +115,6 @@ public sealed class PlayerTuning
                                               // enough that the bounce round-trip (~0.34s) beats
                                               // SwordCooldown, so pogos CHAIN
     public float SlashKnockback = 260f;       // pushed into the enemy
-    public float SlashFlashSeconds = 0.09f;
     public float HitRecoilX = 210f;           // player pushed opposite a connecting side slash
     public float HitRecoilDown = 190f;        // player pushed down by a connecting up-slash
     public float HitRecoilLockSeconds = 0.1f; // input can't fight the recoil while > 0 (jumps can)

@@ -4,6 +4,20 @@ using Microsoft.Xna.Framework;
 
 namespace Gmtk2026.Gameplay.Component;
 
+/// <summary>Which direction an open swing is aimed. Each has its own art sheets, its own damage box and
+/// its own reaction on connecting; everything else about the swing is shared.</summary>
+public enum SwingKind
+{
+    /// <summary>Along the facing (the 96x40 atlas cells + forward FX sheet).</summary>
+    Forward,
+
+    /// <summary>Over her head. Connecting shoves her DOWN.</summary>
+    Up,
+
+    /// <summary>Below her, airborne only. Connecting POGOES her up — the traversal move.</summary>
+    Down,
+}
+
 /// <summary>
 /// The player's runtime controller state: facing, contact flags (written each frame by
 /// <c>PlayerContactSystem</c>), jump-assist timestamps, sword cooldown, hurt-knockback lock, and
@@ -42,11 +56,20 @@ public sealed class PlayerStateComponent
     // mid-swing turn, Hollow-Knight-style. Each enemy is damaged once per swing.
     public float SwingTimer;   // counts down from the swing's total seconds; <= 0 = no swing
     public int SwingDir;       // ±1, locked at the press
+
+    /// <summary>Which of the three swings is open. All of them share the whole windup → crescent → trail
+    /// clock and differ only in geometry and which sheet the effect comes from, so this is a kind rather
+    /// than a second set of timers — and an enum rather than a pair of bools, now that there are three.</summary>
+    public SwingKind SwingKind;
     public bool SwingRecoiled; // the once-per-swing connect recoil has fired
     /// <summary>Where the damaging window's hitbox sits, sampled ONCE when the crescent starts (the
     /// swing lands where it was aimed instead of trailing the player — see <c>AttackSystem</c>).</summary>
     public Microsoft.Xna.Framework.Vector2 SwingAnchor;
     public bool SwingAnchored;
+
+    /// <summary>Where the PLAYER stood when the damaging window opened. The hitbox centre derives from it
+    /// and the effect sprite is pinned at it, so the two cannot disagree about where the swing happened.</summary>
+    public Microsoft.Xna.Framework.Vector2 SwingOrigin;
     public readonly HashSet<Entity> SwingHits = [];
 
     // Animation bookkeeping (owned by PlayerAnimationSystem).

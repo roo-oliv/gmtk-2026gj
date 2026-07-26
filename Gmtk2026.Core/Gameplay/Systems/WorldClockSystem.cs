@@ -53,7 +53,7 @@ public sealed class WorldClockSystem : ISystem<GameState>
             TextContent = "",
             Font = font,
             Color = Palette.TimerCalm,
-            Scale = 0.75f,
+            Scale = GameplayLayers.HeadlineTextScale,
             IsRevealed = true,
             VisibleCharacterCount = int.MaxValue,
         });

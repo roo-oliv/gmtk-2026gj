@@ -155,7 +155,28 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   (`SpritePrepSystem(pixelPerfectRendering: true)` + `CameraSyncSystem(pixelSnap: true)`, both opt-in
   engine flags), because the view transform is `(world - camera) * zoom + centre` — a fractional camera
   or a sprite mid-arc otherwise renders the same art pixel 1px wide here and 3px there. Verify with a
-  screenshot: every run of a solid art colour must be an EVEN number of pixels.
+  screenshot: every run of a solid art colour must be a MULTIPLE OF THE ZOOM (3) — measure exact-colour
+  run lengths, not eyeballed edges.
+- **TEXT obeys the pixel rule too, and it used to be the worst offender.** The game font is
+  **PixelOperator8**, an 8px face (`GameplayLayers.FontKey`; Bold is the emphasis mechanism, since with
+  one pixel size there is no smaller-type option) drawn at WHOLE multiples: `HudTextScale` **is**
+  `HudPixelScale`, so a glyph pixel is exactly a terrain pixel; menu body text is 2, the countdown 6.
+  Before this the game used a **72px** face at scales like 0.24/0.3 — a fractional downsample applied to
+  every glyph on screen, i.e. precisely the fake pixels the zoom rule exists to prevent. Getting there
+  took **three** things, and missing any one leaves text blurry while the art is sharp: an integer
+  SCALE, `TextPrepSystem(pixelPerfectRendering: true)` for whole-pixel POSITIONS (centred text lands on
+  half pixels constantly), and **`textSampler: SamplerState.PointClamp`** on both `MasterRenderSystem`s
+  — the engine defaults text to `LinearClamp`, which was right for the downscaled 72px face and pure
+  smear for an upscaled 8px one. Measured before the sampler fix: a stem that should be a solid 3px
+  block read as `.:-=+++++++=-:.` across it.
+- **A .ttf is a supported input**: `tools/build-bitmap-font.py <font.ttf> --size 8` rasterises it into
+  the (`.png` + BMFont XML `.fnt`) pair the pipeline already builds, thresholding alpha so a pixel font
+  stays hard-edged instead of antialiased. Rasterise at the face's DESIGN size and scale by whole
+  numbers in game. The text path is MonoGame.Extended's `BitmapFont`, so MonoGame's `.spritefont` route
+  is NOT an option — it yields a `SpriteFont`, a type nothing in the render path accepts. **The game
+  font is proportional** (advances 4-9px), so any layout that lined columns up with runs of spaces
+  breaks: the menu's Controls page draws one text entity PER COLUMN at a fixed x, which makes alignment
+  structural and font-independent.
 - **The bestiary is two hand-drawn kinds** (`EnemyKind`, `Gameplay/EnemySprites.cs`): the **skeleton**
   walks (patrols, flips at walls and ledges, and walks the player down inside
   `PlayerTuning.EnemyChaseRadius` — no jump, no flight, so a ledge ends the chase) and the **skull**
@@ -166,6 +187,78 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   `SpriteInfoComponent.FlipHorizontally` was added to the engine's sprite path for it (and for coins).
   Colliders are the BODY (8x14, the player's width), never the 32px art cell: both creatures wear a
   blue flame that reaches outside their silhouette and it is FX.
+- **Chests are hand-drawn and their strip IS the unlock** (`Gameplay/ChestSprites.cs`): one 7-frame
+  32x64 sheet per tier (diamond/gold/silver for H/M/L), read three ways — frame 0 held while LOCKED (the
+  padlock still on), the whole strip played ONCE on unlock, the last frame held once OPEN. One-shot needs
+  no extra state: `SpriteAnimationComponent.Loop = false` holds the final frame and clears `Playing`, so
+  "opened" is just a skin at frame 6. The cell is 64 TALL because the padlock flies up out of frame; the
+  chest body is always the bottom 22x16..20, and `Origin` is (16,53) rather than the cell centre because a
+  chest marker's transform sits 11px above the floor (`surfaceY - 11` for a 22px marker), so anchoring
+  11px above the art's base lands it on exactly the surface the placeholder quad stood on. The ACTIVATION
+  region measures from that base (`ChestSprites.BaseOffset`), so reach is centred on the chest horizontally
+  but starts at its bottom vertically — standing beside one reaches it, hanging above one does not — and
+  `ChestBalloonSystem` uses the same anchor, because the balloon has to promise the chest E will open.
+- **Opening a chest FREEZES first and shows the menu after** (`PauseGate.BeginCeremony`): the world stops on
+  the spot, the lock breaks off and the lid swings in full view, and only then does the inventory come up —
+  on the Inventory tab, where the new item is. That needed the pause SPLIT in two: `MenuOpen` (panel shown)
+  vs `CeremonySeconds` (frozen, no panel), with `Frozen` the flag gameplay reads. The split is load-bearing,
+  not cosmetic — `SpriteAnimationSystem` is itself pause-gated, so one flag would have frozen the very
+  animation the menu waits on and deadlocked the ceremony. The animator therefore runs with
+  `PausableSystem(runDuringCeremony: true)`: presentation continues while gameplay is already stopped, and
+  stops once the panel is actually up. `MenuOverlaySystem` ticks the timer, being the only system that both
+  writes the gate and runs outside it.
+- **A cost balloon prices the chest you are standing at** (`ChestBalloonSystem`): a white card with a black
+  rim, the spinning coin, and the cost — BLACK when the wallet covers it, RED when it does not, so
+  affordability is a colour rather than a subtraction. Drawn in WORLD space on the Main target (it belongs
+  to a chest, so the camera should carry it) at scale 1, which the camera zoom then makes the same pixel
+  size as everything else. It is two tinted white-pixel quads (a black one a pixel larger behind a white
+  one) plus the coin and the text — no balloon art, no nine-patch. **A text entity on the Main target must
+  set `VisibleComponent` itself**: the render pass filters on it and `CullingSystem` derives bounds from
+  `SpriteInfoComponent`, which text has none of — the first version drew an empty box, with nothing
+  anywhere reporting a problem.
+- **An always-on minimap** (`MiniMapSystem`) crops the same reduced world the map page draws, centred on
+  the player, with the player a plain black dot at the centre — no blink, because on a crop that is always
+  centred on you there is nothing to search for. It shows what the full map shows — enemies, chests, the
+  exit — on the SAME dark backdrop, so the two read as one map at two zooms; marker sizes come from the
+  shared `MapMarkers` so a chest cannot look important on one and incidental on the other. The black dot sits
+  on a pale ring, because against the dark backdrop it would otherwise vanish into every unpainted room.
+  Terrain rebuilds only on block crossings; MARKERS rebuild every frame (enemies move) but only for what is
+  inside the crop, so it is a handful of quads rather than the world's ~300. **`WorldMapData` owns the
+  reduction for both views**: reducing 113k cells is the expensive part, and deriving it twice would also
+  let the two maps disagree about whether a corridor is open.
+- **The HUD is the coin number, the coin, the fires and the clock — nothing else.** The counter dropped the
+  word COINS (the icon says it) and the player's power multiplier (it belongs on the inventory page, beside
+  the items causing it); the coin sits to the right of the number, re-placed off the font's measured width
+  whenever the digit count changes. Note the coin's ORIGIN is its cell centre, so the offset carries half
+  the coin's 6px ink as well as the gap — without that the coin sits flush against the last digit.
+- **The pause menu is a TABBED overlay** (`MenuOverlaySystem` owns the shell, `PauseGate` the state):
+  **Map** (M/P/Esc), **Inventory** (I), **Controls** (H), and Esc always closes; once open, arrow keys step between tabs and a click selects one. **Tab is deliberately unbound** — it is a browser shortcut that moves focus out of the canvas, so on the web build it would eject the player from the game. Every page has its
+  own key, so the menu is never somewhere you arrive and then navigate — one key opens, switches, or
+  closes by context. The shell owns the dimmer, the panel, the tab strip and the keys; each PAGE is owned
+  by whoever owns its data (`MapViewSystem`, `InventoryMenuSystem`) and draws only while its tab is
+  active. All of it runs OUTSIDE the pause gate, because it IS the pause — a gated menu could never
+  reopen the world it stopped. The Controls page **replaced the HUD's crammed one-liner** (a permanent
+  strip of screen for something read once, too short to explain anything); `GameplayFactory` no longer
+  builds it. Two things that bit: every menu depth must clear **0.96**, the top of the gameplay HUD, or
+  the coin counter and countdown paint straight through the panel; and **Escape used to EXIT the game**
+  in `GameRoot` — now removed, since Esc is a menu key (desktop quits by closing the window). That one
+  hid from the scripted test, because `input_replay.json` drives action states and never touches
+  `Keyboard.GetState()`, so the screenshots passed while the real key quit.
+- **The map is derived from the TILE GRID, not from the generator** (`MapViewSystem`): one flat quad per
+  run of terrain, plus a dot per enemy / chest / exit / player. Reading the grid means the map is right
+  for a generated run AND a hand-authored scene with nothing to keep in sync, and **biome colour is free**
+  — each cell draws in its `TilePaintValue.Color`, and every biome band already carries its own rock
+  flavour. Two reductions make it drawable at all: cells are downsampled 2:1 **by majority vote** (not
+  "any solid", which closes up the 4-cell corridors), then each row is **run-length merged** into one quad
+  per run — 113k cells become ~3.4k quads / 13.4k vertices. That ceiling is real: past **65536 vertices**
+  `Get16BitIndices` falls back to 32-bit indices, which the Reach profile the WEB build runs on rejects,
+  so the mesh would silently stop drawing in a browser. Geometry is baked at absolute HUD pixels with no
+  `TransformComponent` and no `VisibleComponent` — the **chrome rule** for overlay meshes (either one pulls
+  the entity into `MeshPrepSystem` and double-transforms it). Built once on first open (~100ms in Release,
+  while the world is already frozen) and reused until the grid instance changes; markers rebuild per
+  opening, which is often enough because the world cannot move while the menu is up. Hiding drops the
+  vertex array rather than recolouring thousands of vertices. Steady cost with the map open is under
+  0.07ms — it leaves the profiler's table entirely.
 - **Everything a hit knocks loose is `DebrisSystem`**, which LISTENS rather than being called:
   `AttackSystem` publishes `EnemyStruck` per connecting blow (coins — `EnemyComponent.CoinsPerHit`, so
   chipping at something tough pays as you go) and `EnemyDied` per kill; `WorldCycleSystem` publishes
@@ -180,6 +273,79 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   swing (`AttackSystem.SmashCorpsesIn`, boxed off `EnemySprites.CorpseHitbox` since a corpse has no
   collider) — purely a toy: it deals nothing and does not count as a hit, and the settled-only gate is
   what stops each kill's remains evaporating in its own follow-through.
+- **A cast slash is a WORLD object: the effect and the hitbox are pinned to the same spot.** Both anchor at
+  `PlayerStateComponent.SwingOrigin` the instant the damaging window opens, and neither moves for the rest of
+  the swing. The effect used to be transform-PARENTED to the player, so it slid along while the hitbox (always
+  a world-space snapshot) stayed behind — you could see the crescent lying over an enemy that could not be hit,
+  and the damage landed on air you had already left. Only the swing's DIRECTION was locked, though the atlas
+  tool's own docs claimed the position was too. The rule now: **whatever the player sees of an attack is
+  exactly what can damage, in the same place, for the same duration** — that is what makes the swing
+  predictable, and it is why the trail damages (it is drawn) and the windup does not (it is not).
+- **All THREE swings are one timed pipeline now** (`PlayerStateComponent.SwingKind`): forward, up and down
+  share windup -> damaging crescent -> non-damaging-nothing (the trail damages too) -> end, a world-space
+  anchored hitbox, one hit per enemy per swing, and the effect as its own pinned entity. They differ only in
+  geometry, which sheet the effect samples, and what connecting does: forward recoils her backward, up shoves
+  her DOWN, down **POGOES** her (the traversal move, high enough to chain). The placeholder white quad and
+  its instant-hit path are GONE — `SlashFlashComponent`, `CreateSlashFlash`, `SlashSize`/`SlashOffset`/
+  `SlashFlashSeconds` — so there is no longer a second, invisible way to attack sitting beside the real one.
+- **The VERTICAL attacks live on their own 48x96 sheets**, one pair each (pose + effect), because an up-slash
+  reaches ~60px above her feet and a down-slash ~60px below while the atlas cell is 40 tall — sized for a
+  body. Growing the atlas would re-cut all 32 existing cells and every source rect in `WitchSprites`. The two
+  differ ONLY in where the feet sit in the cell (`UpFeetRow` 88, `DownFeetRow` 31): up needs the room above
+  her, down below. Both share `VertLegsX = 23` — **not** the atlas's 16, which is the centre of a 32px source
+  frame; the artist places her 7px further right in the wider cell, and reusing 16 slides her body sideways
+  the instant the sheet swaps. That was measured by aligning her standing lower body against the idle frame
+  (dx = -7 on all six frames), and `tools/build-witch-atlas.py` now PRINTS the value it measures the same
+  way, so a new sheet cannot quietly disagree with the constant. Anything switching to a vertical clip must
+  move the sprite's Size and Origin with it. Up and forward now share one pipeline —
+  windup -> damaging crescent -> non-damaging trail, a world-space anchored hitbox, one hit per enemy per
+  swing, effect as its own entity so a mid-swing turn cannot move the cast slash — and differ only in
+  geometry and which sheet the effect samples (`PlayerStateComponent.SwingUp`). Connecting upward shoves her
+  DOWN, the counterpart of the down-slash pogo. **DOWN is still the instant flash quad**: it has no art yet.
+  The up pair lives on a **48x96** grid rather than in the atlas, because the slash reaches ~60px above her
+  feet and the atlas cell is 40 tall — growing it would re-cut all 32 existing cells and every source rect
+  in `WitchSprites` for one animation. That split has a cost to respect: anything switching to an up clip
+  must move the sprite's **Size and Origin** with it (or her feet jump ~48px), and `WitchSprites.Strip` now
+  names `AtlasKey` on every atlas frame — a null `AssetKey` means "keep the current texture", which was fine
+  when one sheet held everything and silently samples 96x40 crops out of a 48x96 image once it does not.
+  `tools/build-witch-atlas.py` bakes all four sheets, feet-anchored, with the effect aligned to the body pose
+  it was drawn over, and asserts the taller cell never clips the slash.
+- **Juice, and where each piece lives.** A connecting blow throws a short WHITE STREAK at the contact
+  point (`AttackSystem.SparkAt`) — the contact point is the hitbox∩body intersection, not either centre, so
+  clipping an enemy's edge sparks at the edge; the streak tilts down toward the enemy. It reuses
+  `ParticleBurst` via a new `Along` vector (line mode) rather than a second particle system. Taking damage
+  publishes `PlayerDamaged` (both damage sites) and `CameraShakeSystem` answers with a ~2px, 0.18s jolt,
+  registered BETWEEN `CameraFollowSystem` and `CameraSyncSystem`: it offsets the camera ENTITY, since sync
+  is the sole writer of the live adapter. The offset is ROUNDED — a fractional camera is the fake-pixel
+  blur the zoom rule exists to prevent, and a shake would smear the whole screen. It also removes last
+  frame's offset before applying the next, or a shake leaves the camera permanently displaced.
+- **A collected coin FLIES to the counter, and the number moves when it lands** (`CoinFlightSystem`).
+  Pickup converts the coin out of world space with the camera's OWN view matrix and re-targets it to the
+  HUD (`DebrisSystem.LaunchFlight`), so it cannot drift while the camera keeps following; the flight then
+  interpolates in HUD pixels along an arc. The wallet is credited on ARRIVAL, which means chest
+  affordability now follows the coin landing rather than the pickup. The destination is re-read from
+  `HudAnchors` every frame because the icon shifts when the number gains a digit.
+- **Changing a component a PREDICATE set filters on needs `Set`, not a `ref` write.** `MasterRenderSystem`
+  chooses its entities with `With((in DrawComponent e) => e.Target == source)`, and DefaultEcs only
+  re-evaluates a predicate when the component is SET — mutating through `ref` changes the value and
+  notifies nobody. Re-targeting a collected coin from Main to HUD in place therefore left it in the MAIN
+  draw set while it claimed `Target = HUD`: the world pass drew it through the camera transform at HUD
+  coordinates (far off screen) and the HUD pass never saw it. Every field was correct under inspection —
+  position, `VisibleComponent`, target, colour, size all logged right — and it still rendered where nobody
+  was looking. Anything that retargets or re-layers an existing entity must `entity.Set(component)` after
+  editing it. (The sibling trap: `SpritePrepSystem` is `[With(VisibleComponent)]`, and a world sprite gets
+  that tag from `CullingSystem` — move its transform into HUD space and culling reads those as world
+  coordinates outside the view and STRIPS it, so such an entity must set `VisibleComponent` itself and take
+  `CullingExemptComponent` to stop the culler arbitrating a sprite that has left the world.)
+- **Sound effects are SYNTHESISED** by `tools/build-sfx.py` (sfxr-shaped envelopes over square/noise/sine,
+  deterministic so re-runs are byte-identical). That is a licensing decision as much as an audio one: the
+  brief was free sounds with a known origin, and generating them means the origin is that script, no
+  attribution is owed, and no third-party terms can change later — plus any sound is retunable by editing a
+  number. `GameSounds` is the one authoring surface (keys + volumes, mixed against how OFTEN each fires);
+  `SoundEffectsSystem` is the only publisher, translating gameplay messages into `PlaySoundRequest`.
+  **`AudioSystem` must be registered** or every request is published into a world nobody listens to and the
+  game is silently mute — `PlaySoundRequest` is fire-and-forget, so nothing reports the omission. A
+  countdown cull deliberately plays no death sounds (150 at once is a wall of noise).
 - **`ParticleBurstSystem` is the cheap FX seam**: publish `ParticleBurst(position, colour)` and get a
   dozen specks that fan out, fall, fade and vanish in a third of a second. Each speck is a plain sprite
   over the shared 1x1 white pixel, so a burst batches into draws that were happening anyway — no vertex

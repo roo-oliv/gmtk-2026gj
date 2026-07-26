@@ -19,9 +19,22 @@ public sealed class GameInputs
     public readonly InputAction Jump = new();
     public readonly InputAction Attack = new();
     public readonly InputAction Interact = new();
-    public readonly InputAction Inventory = new();
     public readonly InputAction Reset = new();
     public readonly InputAction TimerToggle = new();
+
+    // The pause menu: one action per PAGE rather than one "open menu" action, because every page has
+    // its own key and pressing it goes straight there — opening if closed, switching if open on
+    // another page, closing if already on that page. MenuClose (Esc) only ever closes.
+    public readonly InputAction MenuMap = new();
+    public readonly InputAction Inventory = new();
+    public readonly InputAction MenuControls = new();
+    public readonly InputAction MenuClose = new();
+
+    /// <summary>Step between menu tabs with the arrow keys. Separate from <see cref="Left"/>/
+    /// <see cref="Right"/> (which are A/D *and* the arrows) so tab stepping is the ARROWS only, and
+    /// walking keys never quietly double as UI navigation.</summary>
+    public readonly InputAction MenuPrev = new();
+    public readonly InputAction MenuNext = new();
 
     /// <summary>-1 / 0 / +1 from the held horizontal keys.</summary>
     public int HorizontalAxis(GameState state) =>

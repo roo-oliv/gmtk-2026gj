@@ -23,6 +23,54 @@ public static class WitchSprites
 {
     public const string AtlasKey = "file:Art/Characters/witch-atlas.png";
     public const string FxKey = "file:Art/Characters/witch-slash-fx.png";
+
+    // ------------------------------------------------------- the VERTICAL attacks (up and down)
+    //
+    // Both live on their own sheets, with their own cell size, because an up-slash reaches ~60px ABOVE her
+    // feet and a down-slash ~60px BELOW them while the atlas cell is 40 tall — sized for a body. Growing
+    // the atlas would have re-cut all 32 existing cells and every source rect here for two animations; a
+    // sheet each costs two textures and two origins. Same conventions as the atlas otherwise: 3 columns
+    // (windup / swing / recover), row 0 right and row 1 the baked mirror, feet-anchored frames, and the
+    // effect aligned to the body pose it was drawn over.
+    public const string UpAttackKey = "file:Art/Characters/witch-attack-up.png";
+    public const string UpAttackFxKey = "file:Art/Characters/witch-attack-up-fx.png";
+    public const string DownAttackKey = "file:Art/Characters/witch-attack-down.png";
+    public const string DownAttackFxKey = "file:Art/Characters/witch-attack-down-fx.png";
+
+    public const int VertCellWidth = 48;
+    public const int VertCellHeight = 96;
+
+    /// <summary>Where her feet sit inside the taller cell, per direction — the ONLY thing that differs
+    /// between the two sheets, and the whole point of them: up needs the room above her, down below.
+    /// Mirrors tools/build-witch-atlas.py's UP_FEET_ROW / DOWN_FEET_ROW.</summary>
+    public const int UpFeetRow = 88;
+    public const int DownFeetRow = 31;
+
+    /// <summary>
+    /// Her legs' x inside the vertical cell — <b>23, not the atlas's 16</b>.
+    ///
+    /// <para>The atlas's 16 is the centre of a 32px source frame. These cells are 48 wide (room for the
+    /// slash above or below rather than out front) and the artist places her 7px further right in them, so
+    /// reusing 16 anchors the sprite off her own legs and her body jumps sideways the instant an attack
+    /// starts. Measured, not assumed: aligning her standing lower body against the idle frame gives the
+    /// same dx = -7 on all six vertical frames, and the bake tool prints the value it measures so a new
+    /// sheet cannot quietly disagree with this constant.</para>
+    /// </summary>
+    public const int VertLegsX = 23;
+
+    /// <summary>Columns of both sheets in a pair, by swing phase. The FX sheets share the layout, and their
+    /// windup column is empty by construction (the windup shows the body only).</summary>
+    public const int VertWindupColumn = 0;
+    public const int VertSwingColumn = 1;
+    public const int VertRecoverColumn = 2;
+
+    public static readonly Vector2 UpOriginRight = new(VertLegsX, UpFeetRow + 1 - 9);
+    public static readonly Vector2 UpOriginLeft = new(VertCellWidth - 1 - VertLegsX, UpFeetRow + 1 - 9);
+    public static readonly Vector2 DownOriginRight = new(VertLegsX, DownFeetRow + 1 - 9);
+    public static readonly Vector2 DownOriginLeft = new(VertCellWidth - 1 - VertLegsX, DownFeetRow + 1 - 9);
+
+    public static Rectangle VertCellRect(int column, bool facingLeft) =>
+        new(column * VertCellWidth, facingLeft ? VertCellHeight : 0, VertCellWidth, VertCellHeight);
     public const int CellWidth = 96;
     public const int CellHeight = 40;
 
@@ -56,7 +104,30 @@ public static class WitchSprites
     public const int ClipAttackWindup = 9;
     public const int ClipAttackSwing = 10;
     public const int ClipAttackRecover = 11;
-    private const int ClipCount = 12;
+
+    // The upward swing's three poses. They live on a DIFFERENT sheet with a different cell size, so the
+    // animation frames carry UpAttackKey and the up rects — and anything switching to one of these must
+    // also switch the sprite's Origin (see IsUpAttackClip).
+    public const int ClipUpAttackWindup = 12;
+    public const int ClipUpAttackSwing = 13;
+    public const int ClipUpAttackRecover = 14;
+    public const int ClipDownAttackWindup = 15;
+    public const int ClipDownAttackSwing = 16;
+    public const int ClipDownAttackRecover = 17;
+    private const int ClipCount = 18;
+
+    /// <summary>Whether a clip index draws from the UP sheet, and therefore needs
+    /// <see cref="UpOriginRight"/>/<see cref="UpOriginLeft"/> rather than the atlas origins. Getting this
+    /// wrong puts her feet 48px off, so it is a named question rather than an inline comparison.</summary>
+    public static bool IsUpAttackClip(int clip) =>
+        clip is ClipUpAttackWindup or ClipUpAttackSwing or ClipUpAttackRecover;
+
+    public static bool IsDownAttackClip(int clip) =>
+        clip is ClipDownAttackWindup or ClipDownAttackSwing or ClipDownAttackRecover;
+
+    /// <summary>Whether a clip draws from EITHER vertical sheet — the question the animation system asks
+    /// before it picks a cell size, since both differ from the atlas.</summary>
+    public static bool IsVerticalAttackClip(int clip) => IsUpAttackClip(clip) || IsDownAttackClip(clip);
 
     public const float TakeoffSeconds = 0.07f;
     public const float LandSeconds = 0.09f;
@@ -87,14 +158,45 @@ public static class WitchSprites
         clips[ClipAttackWindup] = Strip(facingLeft, 0f, 13);
         clips[ClipAttackSwing] = Strip(facingLeft, 0f, 14);
         clips[ClipAttackRecover] = Strip(facingLeft, 0f, 15);
+        clips[ClipUpAttackWindup] = VertStrip(facingLeft, UpAttackKey, VertWindupColumn);
+        clips[ClipUpAttackSwing] = VertStrip(facingLeft, UpAttackKey, VertSwingColumn);
+        clips[ClipUpAttackRecover] = VertStrip(facingLeft, UpAttackKey, VertRecoverColumn);
+        clips[ClipDownAttackWindup] = VertStrip(facingLeft, DownAttackKey, VertWindupColumn);
+        clips[ClipDownAttackSwing] = VertStrip(facingLeft, DownAttackKey, VertSwingColumn);
+        clips[ClipDownAttackRecover] = VertStrip(facingLeft, DownAttackKey, VertRecoverColumn);
         return clips;
     }
 
+    /// <summary>
+    /// Frames over the ATLAS. The asset key is set explicitly, not left null.
+    ///
+    /// <para>A null <c>AssetKey</c> means "keep whatever texture the sprite already has" — fine while every
+    /// clip lived on one sheet, and a trap the moment one does not: coming back from an up-attack clip, the
+    /// atlas rects would have been sampled out of the UP sheet, drawing 96x40 crops of a 48x96 image.
+    /// Naming the sheet on every frame makes a clip self-contained.</para>
+    /// </summary>
     private static SpriteAnimationFrame[] Strip(bool facingLeft, float duration, params int[] columns)
     {
         var frames = new SpriteAnimationFrame[columns.Length];
         for (var i = 0; i < columns.Length; i++)
-            frames[i] = new SpriteAnimationFrame { Source = CellRect(columns[i], facingLeft), Duration = duration };
+            frames[i] = new SpriteAnimationFrame
+            {
+                AssetKey = AtlasKey,
+                Source = CellRect(columns[i], facingLeft),
+                Duration = duration,
+            };
         return frames;
     }
+
+    /// <summary>One pose from a VERTICAL sheet — held (duration 0), like the forward attack poses: the
+    /// swing clock drives which pose shows, never a timer of the animation's own.</summary>
+    private static SpriteAnimationFrame[] VertStrip(bool facingLeft, string sheet, int column) =>
+    [
+        new SpriteAnimationFrame
+        {
+            AssetKey = sheet,
+            Source = VertCellRect(column, facingLeft),
+            Duration = 0f,
+        },
+    ];
 }

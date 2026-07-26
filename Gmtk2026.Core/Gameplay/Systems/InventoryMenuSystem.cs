@@ -6,7 +6,6 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using MonoGame.Extended.BitmapFonts;
 using Gmtk2026.Gameplay.Component;
-using Gmtk2026.Gameplay.Input;
 using MonoDreams.Component;
 using MonoDreams.Component.Draw;
 using MonoDreams.State;
@@ -14,19 +13,24 @@ using MonoDreams.State;
 namespace Gmtk2026.Gameplay.Systems;
 
 /// <summary>
-/// The pause menu (inventory; the map joins it later): Tab/I toggles it and FREEZES the world —
-/// clock included — so the loadout can be assessed calmly. Shows coins, the power/speed tradeoff,
-/// and the carried items; pressing 1–9 DROPS that item on the ground (it can be picked back up
-/// after a short delay — see <c>DroppedItemSystem</c>), instantly restoring speed.
+/// The menu's INVENTORY page: coins, the power/speed tradeoff, and the carried items, with 1–9
+/// dropping an item on the ground (pickable again after a short delay — see
+/// <c>DroppedItemSystem</c>), instantly restoring speed.
 ///
-/// <para>Runs OUTSIDE the pause gate (it IS the pause). Number keys are read directly with local
-/// edge tracking — menu-only input, deliberately not part of the replayable action surface.</para>
+/// <para><b>It no longer owns the pause or the toggle</b> — <c>MenuOverlaySystem</c> does, and this
+/// draws only while <see cref="MenuTab.Inventory"/> is the active page. Still runs OUTSIDE the pause
+/// gate, because the page has to keep drawing during the freeze it lives inside.</para>
+///
+/// <para>The presentation is deliberately unchanged from the pre-menu version: reworking the inventory
+/// is its own job, and doing it here would have hidden a design change inside a plumbing change.</para>
+///
+/// <para>Number keys are read directly with local edge tracking — menu-only input, deliberately not
+/// part of the replayable action surface.</para>
 /// </summary>
 public sealed class InventoryMenuSystem : ISystem<GameState>
 {
     private readonly World _world;
     private readonly EntitySet _players;
-    private readonly GameInputs _inputs;
     private readonly PauseGate _pause;
     private readonly PlayerTuning _t;
     private readonly StatusLine _status;
@@ -35,7 +39,7 @@ public sealed class InventoryMenuSystem : ISystem<GameState>
 
     public bool IsEnabled { get; set; } = true;
 
-    public InventoryMenuSystem(World world, GameInputs inputs, PauseGate pause, PlayerTuning tuning,
+    public InventoryMenuSystem(World world, PauseGate pause, PlayerTuning tuning,
         StatusLine status, BitmapFont font)
     {
         _world = world;
@@ -44,22 +48,24 @@ public sealed class InventoryMenuSystem : ISystem<GameState>
             .With<PlayerLoadoutComponent>()
             .With<TransformComponent>()
             .AsSet();
-        _inputs = inputs;
         _pause = pause;
         _t = tuning;
         _status = status;
 
         _menuText = world.CreateEntity();
         _menuText.Set(new EntityInfoComponent("InventoryMenu"));
-        _menuText.Set(new TransformComponent(new Vector2(120, 120)));
+        // Positioned off the SHELL's body box, so the page cannot drift out of the panel when the
+        // panel moves. Same reason it draws at the shared page depth: above the panel, under the tabs.
+        _menuText.Set(new TransformComponent(
+            new Vector2(MenuOverlaySystem.BodyLeft, MenuOverlaySystem.BodyTop)));
         _menuText.Set(new DynamicTextComponent
         {
             Target = RenderTargetID.HUD,
-            LayerDepth = 0.97f,
+            LayerDepth = MenuOverlaySystem.PageDepth,
             TextContent = "",
             Font = font,
             Color = Color.Transparent,
-            Scale = 0.34f,
+            Scale = MenuOverlaySystem.BodyTextScale,   // one body size across every page
             LineSpacing = 1.25f,
             IsRevealed = true,
             VisibleCharacterCount = int.MaxValue,
@@ -71,14 +77,8 @@ public sealed class InventoryMenuSystem : ISystem<GameState>
     {
         if (!IsEnabled) return;
 
-        if (_inputs.Inventory.JustPressed())
-        {
-            _pause.MenuOpen = !_pause.MenuOpen;
-            Logger.Info(_pause.MenuOpen ? "Inventory opened — time frozen." : "Inventory closed — time resumes.");
-        }
-
         ref var text = ref _menuText.Get<DynamicTextComponent>();
-        if (!_pause.MenuOpen)
+        if (!_pause.MenuOpen || _pause.Tab != MenuTab.Inventory)
         {
             text.Color = Color.Transparent;
             _previousKeyboard = Keyboard.GetState();
@@ -148,7 +148,7 @@ public sealed class InventoryMenuSystem : ISystem<GameState>
         var maxFires = (int)MathF.Round(health.Max / perFire);
 
         var sb = new StringBuilder();
-        sb.Append("== INVENTORY — TIME FROZEN ==  (TAB RESUMES)\n\n");
+        sb.Append("TIME IS FROZEN WHILE THIS IS OPEN  —  ESC RESUMES\n\n");
         sb.Append($"LIFE {fires}/{maxFires} FIRES    COINS {loadout.Coins}\n");
         sb.Append($"POWER x{loadout.DamageMultiplier:0.00}\n\n");
 

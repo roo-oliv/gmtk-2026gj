@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Bake the witch character sheets into the player atlas + the slash FX sheet.
 
-Reads the artist originals from Content/ArtSrc/Witch/ and writes two sheets the
-game addresses by source rectangle (Gameplay/WitchSprites.cs mirrors both layouts):
+Reads the artist originals from Content/ArtSrc/Witch/ and writes FOUR sheets the
+game addresses by source rectangle (Gameplay/WitchSprites.cs mirrors every layout):
+the atlas + forward FX on the 96x40 grid, and the UPWARD attack's pose + FX on
+their own 48x96 grid (see the upward section at the bottom for why it cannot share
+the atlas).
 
 1. Content/Art/Characters/witch-atlas.png — the player body.
    16 columns x 2 rows of 96x40 cells (row 0 faces RIGHT as authored, row 1 is
@@ -152,3 +155,91 @@ for c in range(2):
     fx.paste(ImageOps.mirror(cell), (c * CELL_W, CELL_H))
 fx.save(FX_OUT)
 print(f"wrote {os.path.relpath(FX_OUT, ROOT)} ({fx.width}x{fx.height})")
+
+# ---- The VERTICAL attacks: their own pairs of sheets, because they do not fit the atlas ----
+#
+# An up-slash reaches ~60px ABOVE her feet and a down-slash ~60px BELOW them; the atlas cell is 40 tall,
+# sized for a body. Forcing the atlas taller would re-cut all 32 existing cells and every source rect in
+# WitchSprites for two animations, so each vertical attack gets its own geometry: 3 columns x 2 rows of
+# VERT_CELL, laid out and mirrored exactly like the atlas, feet-anchored, with the sfx aligned to its
+# paired body pose so effect and body recompose as drawn.
+#
+# The two differ only in WHERE the feet sit in the cell, which is the whole point: up needs the room above
+# her, down needs it below.
+VERT_CELL_W, VERT_CELL_H = 48, 96
+
+UP_FEET_ROW = 88    # near the bottom: the slash occupies everything above her
+DOWN_FEET_ROW = 31  # near the top: the slash occupies everything below her
+
+
+ATLAS_FOR_ALIGN = atlas   # row 0 is the authored right-facing set; col 0 is idle
+
+
+def bake_vertical(name, feet_row, pose_sheet, sfx_sheet):
+    """Bake one vertical attack's pose + FX pair. Returns nothing; writes two PNGs."""
+
+    def cell(frame, feet=None):
+        out = Image.new("RGBA", (VERT_CELL_W, VERT_CELL_H), (0, 0, 0, 0))
+        dy = feet_row - (feet if feet is not None else feet_row_of(frame))
+        out.paste(frame, (0, dy), frame)
+        # A silent clip here would be a slash with its tip sliced off, so it is an error, not a warning.
+        box = out.getchannel("A").getbbox()
+        assert box is not None and box[1] >= 0 and box[3] <= VERT_CELL_H, \
+            f"{name}: cell clipped ({box}) — adjust its feet row"
+        return out
+
+    poses = frames(pose_sheet, VERT_CELL_W, VERT_CELL_H)
+    sfx_frames = frames(sfx_sheet, VERT_CELL_W, VERT_CELL_H)
+    assert len(poses) == 3 and len(sfx_frames) == 3, f"{name}: expected 3 frames"
+    assert sfx_frames[0].getchannel("A").getbbox() is None, f"{name}: sfx frame 0 should be the empty windup"
+
+    body = Image.new("RGBA", (3 * VERT_CELL_W, 2 * VERT_CELL_H), (0, 0, 0, 0))
+    effect = Image.new("RGBA", (3 * VERT_CELL_W, 2 * VERT_CELL_H), (0, 0, 0, 0))
+    for i, pose in enumerate(poses):
+        feet = feet_row_of(pose)
+        body.paste(cell(pose), (i * VERT_CELL_W, 0))
+        if sfx_frames[i].getchannel("A").getbbox() is not None:
+            effect.paste(cell(sfx_frames[i], feet=feet), (i * VERT_CELL_W, 0))
+    for sheet in (body, effect):
+        for c in range(3):
+            crop = sheet.crop((c * VERT_CELL_W, 0, (c + 1) * VERT_CELL_W, VERT_CELL_H))
+            sheet.paste(ImageOps.mirror(crop), (c * VERT_CELL_W, VERT_CELL_H))
+
+    for image, suffix in ((body, ""), (effect, "-fx")):
+        path = os.path.join(ROOT, "Gmtk2026.Core", "Content", "Art", "Characters",
+                            f"witch-attack-{name}{suffix}.png")
+        image.save(path)
+        print(f"wrote {os.path.relpath(path, ROOT)} ({image.width}x{image.height})")
+
+    # The leg anchor is NOT the atlas's x=16: the artist places her differently in the wider cell, and
+    # getting it wrong slides her body sideways the instant the sheet swaps. Report it so WitchSprites can
+    # be checked against the art rather than against an assumption.
+    legs = legs_centre(body, feet_row)
+    print(f"  {name}: feet row {feet_row}, legs centred x={legs} "
+          f"(WitchSprites.{name.capitalize()}LegsX must match)")
+
+
+def feet_row_of(frame):
+    return feet_row(frame)
+
+
+def legs_centre(sheet, feet_row_value):
+    """The x the sprite origin must use, found by ALIGNING her standing lower body against the atlas idle
+    frame — not by measuring the bottom rows of this sheet.
+
+    The bottom rows include cloak and broom, so their centre is not her legs: that heuristic reported 16 for
+    a sheet whose true anchor is 23, and 7px of silent body displacement is what you get for trusting it.
+    Overlap against a frame whose anchor is already known is the measurement that cannot lie about it."""
+    px = sheet.load()
+    apx = ATLAS_FOR_ALIGN.load()
+    def body(load, x0, feet, w):
+        return {(x - x0, y - feet) for y in range(feet - 7, feet + 1) for x in range(x0, x0 + w)
+                if load[x, y][3] > 0 and load[x, y][:3] not in BROOM}
+    idle = body(apx, 0, FEET_ROW, CELL_W)
+    mine = body(px, 0, feet_row_value, VERT_CELL_W)
+    best = max(range(-24, 25), key=lambda dx: len({(x + dx, y) for x, y in mine} & idle))
+    return 16 - best
+
+
+bake_vertical("up", UP_FEET_ROW, "witch_attack_upward.png", "witch_attack_upward_sfx.png")
+bake_vertical("down", DOWN_FEET_ROW, "witch_attack_downward.png", "witch_attack_downward_sfx.png")

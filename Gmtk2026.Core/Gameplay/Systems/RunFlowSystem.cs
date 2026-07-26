@@ -74,7 +74,7 @@ public sealed class RunFlowSystem : ISystem<GameState>
             TextContent = "",
             Font = font,
             Color = Color.Transparent,
-            Scale = 0.5f,
+            Scale = GameplayLayers.HudTextScale,
             IsRevealed = true,
             VisibleCharacterCount = int.MaxValue,
         });

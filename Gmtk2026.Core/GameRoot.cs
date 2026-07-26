@@ -195,8 +195,13 @@ public class GameRoot : Game
             ApplyEditorHiDpi();
         }
 
-        if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed ||
-            (!_editor && Keyboard.GetState().IsKeyDown(Keys.Escape)))
+        // ESCAPE NO LONGER EXITS. It is a menu key now (it opens the map page and closes the menu — see
+        // MenuOverlaySystem), and this handler ran before any of that: pressing Esc for the map killed
+        // the run instead. Worth knowing how it hid — the scripted input replay drives ACTION states
+        // directly and never touches Keyboard.GetState(), so a screenshot test of the menu passed
+        // perfectly while the real key quit the game. Desktop players close the window to quit; the
+        // gamepad Back button still exits.
+        if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed)
             Exit();
 
         if (!MonoDreams.Debug.SystemProfiler.Enabled)
