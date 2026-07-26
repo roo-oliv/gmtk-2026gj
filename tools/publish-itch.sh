@@ -34,6 +34,12 @@
 #          directory dies. This game resolves from AppDomain.BaseDirectory only (verified), which is
 #          Contents/MacOS — where the publish output and its Content/ go.
 #
+# PIPEFAIL HAZARD, learned the hard way: with `pipefail`, a consumer that exits early (grep -q, head -n)
+# closes the pipe, the producer dies of SIGPIPE (exit 141), and the whole pipeline reports failure — so a
+# passing check reads as a failing one. This script's signature check did exactly that: it aborted a
+# perfectly signed build with "not signed", and the same command run by hand (no pipefail) passed, which
+# sent the diagnosis chasing codesign's bundle behaviour instead. Verify by CAPTURING output into a
+# variable and matching it, or with a single process that reads the file itself.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -129,7 +135,11 @@ stage_web() {
   [[ -f "$stage/index.html" ]] || die "index.html is not at the upload root"
 
   local base_href
-  base_href=$(grep -o '<base href="[^"]*"' "$stage/index.html" | head -1 | sed 's/.*href="\([^"]*\)".*/\1/')
+  # One awk over the file rather than grep|head|sed: `head -1` closes the pipe on the first match and
+  # SIGPIPEs grep, which `set -o pipefail` then reports as a failure (see the note at the top).
+  base_href=$(awk 'match($0, /<base href="[^"]*"/) {
+      s = substr($0, RSTART, RLENGTH); sub(/.*href="/, "", s); sub(/"$/, "", s); print s; exit }' \
+    "$stage/index.html")
   [[ -n "$base_href" ]] || die "no <base href> in index.html — Blazor cannot resolve _framework/"
   [[ "$base_href" != /* ]] || die "<base href=\"$base_href\"> is ABSOLUTE. itch serves from a subpath, so
       every _framework/ fetch will 404 and the game will never boot. Use \"./\" in
@@ -201,9 +211,22 @@ stage_mac() {                                     # stage_mac <rid>
   #
   # This does NOT avoid the Gatekeeper prompt on a downloaded build — that needs a Developer ID and
   # notarisation. It makes the app launchable once the user allows it.
+  local signed=0
   if command -v codesign >/dev/null 2>&1; then
     codesign --force --sign - "$publish/$EXECUTABLE" >/dev/null 2>&1 \
       || die "codesign failed on $publish/$EXECUTABLE — an arm64 build will not launch at all"
+    # Verify HERE, on the lone Mach-O, where codesign has no bundle to interpret. Asking it about the
+    # copy inside .app/Contents/MacOS instead makes it adopt the BUNDLE as its subject (it reports
+    # "Format=app bundle"), and it then walks the raw art tree beside the executable — the same
+    # ambiguity that makes --deep unusable here. That check failed spuriously on a correctly signed
+    # build; this one cannot, because there is nothing around the file to misread.
+    # Captured into a variable, NOT piped into grep -q. See the pipefail note at the top of this script:
+    # `codesign -dv … | grep -q …` fails spuriously under `set -o pipefail`.
+    local signature
+    signature=$(codesign -dv "$publish/$EXECUTABLE" 2>&1) || true
+    [[ "$signature" == *"Signature=adhoc"* ]] \
+      || die "codesign reported success but $publish/$EXECUTABLE is not signed"
+    signed=1
   else
     note "codesign unavailable — skipping ad-hoc signature"
   fi
@@ -245,10 +268,13 @@ PLIST
     *) die "$EXECUTABLE is '$arch_line', which does not match $rid" ;;
   esac
   note "executable     $arch_line"
-  if command -v codesign >/dev/null 2>&1; then
-    codesign -dv "$app/Contents/MacOS/$EXECUTABLE" 2>&1 | grep -q "Signature=adhoc" \
-      || die "the bundled executable is not signed — cp did not carry the signature in"
-    note "signature      adhoc (survived bundling)"
+  if [[ $signed -eq 1 ]]; then
+    # "Did the signature survive the copy?" asked as an exact byte comparison against the file we just
+    # verified, rather than by re-interrogating codesign inside a bundle. A signature is embedded in the
+    # Mach-O, so identical bytes IS a preserved signature — and cmp cannot be confused by the .app around it.
+    cmp -s "$publish/$EXECUTABLE" "$app/Contents/MacOS/$EXECUTABLE" \
+      || die "the bundled executable differs from the signed one — cp did not carry the signature in"
+    note "signature      adhoc (verified pre-copy, bytes identical after)"
   fi
   local xnb
   xnb=$(find "$app/Contents/MacOS/Content" -name '*.xnb' 2>/dev/null | wc -l | tr -d ' ')
