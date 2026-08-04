@@ -1,0 +1,105 @@
+<Project>
+  <!--
+    MusicPlaceholders.targets — makes the licensed music OPTIONAL to build with, so that
+    `git clone && dotnet run` works on a machine that has none of it.
+
+    THE PROBLEM. The five music tracks are licensed Epidemic Sound masters and this repo is public, so
+    `.gitignore` excludes `Content/Music/*.ogg` (Content/ATTRIBUTION.md records every track's source and
+    the exact clip-music.py arguments that re-derive it). But Content.mgcb has a `#begin Music/<name>.ogg`
+    block for each one and **MGCB hard-fails on a missing input**:
+
+        error : The source file '…/Content/Music/ambient-calm.ogg' does not exist!
+
+    Five of those, so a FRESH CLONE COULD NOT BUILD AT ALL — not "built without music", could not build.
+    That is a worse bug than silent music: it is the whole project being unusable by anyone but its owner.
+
+    THE FIX. Before the content build, copy `tools/placeholder-track.ogg` (2s of silence we generated
+    ourselves — tools/build-placeholder-track.py) over any track that is absent, so MGCB always has an
+    input. The build then WARNS, by name, about every track that is standing on silence.
+
+    WHY SUBSTITUTE RATHER THAN SKIP THE BLOCKS. Skipping is cleaner in principle — MGCB has no
+    conditionals, but the music blocks could live in their own .mgcb that each head includes only when the
+    files are there, and the runtime already survives a Song that fails to load (MediaPlayerMusicPlayer
+    catches it). It was rejected on blast radius: for BlazorGL the KNI builder puts EVERY content
+    reference in one output dir and one intermediate dir (`wwwroot/Content/`, `Content/obj/BlazorGL/`), and
+    MGCB cleans output whose source is absent from the response file it was handed — so two .mgcb files
+    sharing an intermediate dir invite each build to delete the other's work. Substituting an input needs
+    nothing from either head's content plumbing, keeps ONE .mgcb as the content manifest, and is
+    per-track rather than all-or-nothing.
+
+    THE THREE RULES THIS FILE OBEYS
+      1. NEVER overwrite an existing file. The Copy below is conditioned on the destination not existing,
+         so a real track — the case on the owner's machine and in every release — is untouched, and the
+         build output is byte-identical to what it always was.
+      2. Be LOUD, every build, not just the one that wrote the placeholder. The warning is driven by
+         comparing each track's SHA256 against the placeholder's, so it fires just as reliably on the
+         tenth incremental build as on the clone. A marker file beside each placeholder would have been
+         the obvious alternative and is strictly worse: it is state that can go stale, and going stale
+         means a silent release with no warning.
+      3. Derive the track list from Content.mgcb. The `#begin Music/` blocks ARE the list of tracks the
+         build needs; a second copy of it here would be one more thing to forget when a track is added.
+  -->
+
+  <PropertyGroup>
+    <GmtkContentDir>$(MSBuildThisFileDirectory)</GmtkContentDir>
+    <GmtkContentManifest>$(GmtkContentDir)Content.mgcb</GmtkContentManifest>
+    <GmtkPlaceholderTrack>$(GmtkContentDir)../../tools/placeholder-track.ogg</GmtkPlaceholderTrack>
+  </PropertyGroup>
+
+  <!--
+    Hooked on RunContentBuilder because BOTH heads have one: MonoGame.Content.Builder.Task (desktop) and
+    the KNI builder (web) use the same target names. BeforeTargets runs after that target's
+    DependsOnTargets, which is fine — nothing in the chain up to it reads the .ogg files; MGCB is the
+    first thing that does, and it runs inside RunContentBuilder itself.
+  -->
+  <Target Name="SubstitutePlaceholderMusic" BeforeTargets="RunContentBuilder">
+
+    <ReadLinesFromFile File="$(GmtkContentManifest)">
+      <Output TaskParameter="Lines" ItemName="_GmtkManifestLine" />
+    </ReadLinesFromFile>
+
+    <ItemGroup>
+      <!-- Two steps rather than one Include-with-transform: the filter has to batch over the LINES, and
+           a transform in the same Include makes which item %() refers to ambiguous. -->
+      <_GmtkMusicBegin Include="@(_GmtkManifestLine)"
+                       Condition="$([System.String]::Copy('%(_GmtkManifestLine.Identity)').StartsWith('#begin Music/'))" />
+    </ItemGroup>
+    <ItemGroup>
+      <_GmtkMusicTrack Include="@(_GmtkMusicBegin->Replace('#begin ',''))" />          <!-- Music/x.ogg -->
+      <_GmtkMusicFile Include="@(_GmtkMusicTrack->'$(GmtkContentDir)%(Identity)')" />  <!-- absolute -->
+    </ItemGroup>
+    <ItemGroup>
+      <_GmtkMissingMusic Include="@(_GmtkMusicFile)" Condition="!Exists('%(_GmtkMusicFile.Identity)')" />
+    </ItemGroup>
+
+    <!-- A better failure than MGCB's five "source file does not exist", and the only way this target can
+         fail at all: it names the one command that fixes it. -->
+    <Error Condition="'@(_GmtkMissingMusic)' != '' AND !Exists('$(GmtkPlaceholderTrack)')"
+           Code="GMTK0002"
+           Text="Music tracks are missing (@(_GmtkMissingMusic->'%(Filename)', ', ')) and so is the silent stand-in tools/placeholder-track.ogg. Regenerate it with: python3 tools/build-placeholder-track.py" />
+
+    <!-- SourceFiles is the placeholder repeated once per destination: Copy demands the two lists be the
+         same length, and the transform is how you say "this one file, to all of these". -->
+    <Copy SourceFiles="@(_GmtkMissingMusic->'$(GmtkPlaceholderTrack)')" DestinationFiles="@(_GmtkMissingMusic)"
+          Condition="'@(_GmtkMissingMusic)' != ''" />
+
+    <!-- Every expected track exists by now, so this one comparison covers both the placeholders just
+         written and any written by an earlier build. Hashing ~13 MB of real music costs a few ms. -->
+    <GetFileHash Files="$(GmtkPlaceholderTrack)" Algorithm="SHA256"
+                 Condition="Exists('$(GmtkPlaceholderTrack)')">
+      <Output TaskParameter="Hash" PropertyName="_GmtkPlaceholderHash" />
+    </GetFileHash>
+    <GetFileHash Files="@(_GmtkMusicFile)" Algorithm="SHA256" Condition="'$(_GmtkPlaceholderHash)' != ''">
+      <Output TaskParameter="Items" ItemName="_GmtkHashedMusic" />
+    </GetFileHash>
+    <ItemGroup>
+      <_GmtkPlaceholderMusic Include="@(_GmtkHashedMusic)"
+                             Condition="'%(_GmtkHashedMusic.FileHash)' == '$(_GmtkPlaceholderHash)'" />
+    </ItemGroup>
+
+    <Warning Condition="'@(_GmtkPlaceholderMusic)' != ''"
+             Code="GMTK0001"
+             Text="SILENT PLACEHOLDER music: @(_GmtkPlaceholderMusic->'%(Filename)', ', '). The licensed .ogg masters are not in Gmtk2026.Core/Content/Music, so the build substituted tools/placeholder-track.ogg to keep MGCB happy — the game builds and runs, those tracks are silence. DO NOT SHIP THIS BUILD: restore the real tracks with tools/clip-music.py (arguments per track are in Content/ATTRIBUTION.md)." />
+
+  </Target>
+</Project>

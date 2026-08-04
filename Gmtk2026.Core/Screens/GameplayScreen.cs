@@ -400,8 +400,11 @@ public sealed class GameplayScreen : IGameScreen
             EditTimeBehavior.Freeze);
         // The COUNTDOWN SPELL ceremony. OUTSIDE the gate for the same reason the menu is: it freezes the
         // world itself, and a gated freezer could never lift the freeze it applied.
-        p.Add("logic.spell", new CountdownSpellSystem(_world, _inputs, _pause, _font, _pixel,
-            _viewportManager, _tutorialGate, _bossState, _progress), EditTimeBehavior.Freeze);
+        // Held in a local because the scene-staging harness (below, dev only) has to be able to switch it
+        // off: arming a run is an edge this system answers by flying the camera across the world.
+        var spell = new CountdownSpellSystem(_world, _inputs, _pause, _font, _pixel,
+            _viewportManager, _tutorialGate, _bossState, _progress);
+        p.Add("logic.spell", spell, EditTimeBehavior.Freeze);
         p.Add("logic.menu.map", new MapViewSystem(_world, _pause, _mapData), EditTimeBehavior.Freeze);
         p.Add("logic.menu.inventory", new InventoryMenuSystem(_world, _pause, _tuning, _status, _font, _viewportManager),
             EditTimeBehavior.Freeze);
@@ -483,6 +486,24 @@ public sealed class GameplayScreen : IGameScreen
             EditTimeBehavior.Freeze);
         p.Add("logic.flow", new RunFlowSystem(_world, _inputs, _tuning, _pause, _status, _font, _progress),
             EditTimeBehavior.Freeze);
+
+        // The SCENE-STAGING HARNESS (dev only, MONODREAMS_SCENE_STAGE=<name>): drops the running game
+        // into a named situation — beside the boss with a spell build, beside a diamond chest, a full
+        // inventory — so a promo capture or a feel test does not begin with twenty minutes of play. See
+        // docs/scene-staging.md.
+        //
+        // NOT BUILT WHEN THE VARIABLE IS UNSET, exactly like the screenshot system below and for the same
+        // reason: absent from the pipeline is the only "off" that cannot be got wrong, and a shipped run
+        // must be incapable of staging anything. It sits HERE, after the whole gameplay block, because it
+        // needs what that block creates on its first update (enemies, dealt chest tiers) and what worldGen
+        // publishes a frame later (the Necromancer) — and BEFORE commit/camera, so the frame it teleports
+        // her in is also the frame the camera frames her.
+        var stagedScene = SceneStage.Requested();
+        if (stagedScene != StageScene.None)
+            p.Add("logic.stage",
+                new SceneStagingSystem(_world, _tuning, _tutorialGate, _bossState, _pause, _status,
+                    stagedScene, suppressWhileStaged: [spell]),
+                EditTimeBehavior.Freeze);
 
         // Commit runs in BOTH modes: an Edit-mode gizmo drag must land in LastPosition, or the
         // first Play frame sees a giant Delta and the swept collision tunnels.
@@ -616,19 +637,23 @@ public sealed class GameplayScreen : IGameScreen
         p.Add("finalDraw", new FinalDrawSystem(spriteBatch, graphicsDevice, _viewportManager, renderLayers),
             EditTimeBehavior.RunNormally);
 
-        // Frame capture, MONODREAMS_SCREENSHOT=1 only — and absent from the pipeline entirely without
+        // Frame capture, MONODREAMS_SCREENSHOT only — and absent from the pipeline entirely without
         // it, rather than registered-and-inert. Constructing it is not free of side effects: it mkdirs
         // the debug directory and logs, so a shipped run that never captures anything was still
         // creating a debug/ folder beside the executable on every boot.
-        if (PlatformServices.Current.GetEnvironmentVariable("MONODREAMS_SCREENSHOT") == "1")
-            p.Add("screenshots", new ScreenshotCaptureSystem(graphicsDevice, captureIntervalSeconds: 0.5f, debugDir)
-            {
-                // Camera AND player pose in the filename: agents map screenshot pixels to world
-                // coordinates, and can tell "the player left the view" from "the camera drifted".
-                AnnotateFilename = () => FormattableString.Invariant(
-                    $"cam{camera.Position.X:F0}x{camera.Position.Y:F0}z{camera.Zoom:F2}_ply{PlayerPose()}"),
-                IsEnabled = true,
-            }, EditTimeBehavior.RunNormally);
+        //
+        // The whole environment contract (=1/png for verification shots, =raw for a 60 fps take, plus the
+        // interval and frame-cap overrides) lives in FromEnvironment, so there is one reader of it.
+        var capture = ScreenshotCaptureSystem.FromEnvironment(graphicsDevice, debugDir);
+        if (capture != null)
+        {
+            // Camera AND player pose in the filename: agents map screenshot pixels to world
+            // coordinates, and can tell "the player left the view" from "the camera drifted".
+            // (PNG mode only — raw frame names carry geometry and a timestamp instead.)
+            capture.AnnotateFilename = () => FormattableString.Invariant(
+                $"cam{camera.Position.X:F0}x{camera.Position.Y:F0}z{camera.Zoom:F2}_ply{PlayerPose()}");
+            p.Add("screenshots", capture, EditTimeBehavior.RunNormally);
+        }
 
         return p.Build();
     }

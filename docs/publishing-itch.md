@@ -67,6 +67,12 @@ page check to the user's own logged-in session.
 
 Every one of these produces a **build that succeeds** and an upload that does not run.
 
+**Preflight — both channels, before anything is built**
+
+| Check | The failure it catches |
+| --- | --- |
+| every `#begin Music/` track in `Content.mgcb` is present and is not `tools/placeholder-track.ogg` | The licensed `.ogg` masters are gitignored (`Content/ATTRIBUTION.md`), and the content build substitutes 2s of silence for any that is absent so a fresh clone can build at all. That leaves a build that succeeds, uploads, plays — and is mute. The build's `GMTK0001` warning says so, but a warning scrolls past in a wall of MSBuild output and a push does not. Checked first, so it costs seconds instead of a three-channel package. |
+
 **Web**
 
 | Check | The failure it catches |

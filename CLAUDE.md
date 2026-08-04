@@ -110,6 +110,11 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   inherits all of it. It also collapsed two objectives into one: touching the exit used to bank the clock as
   a bonus for the next world, and a world with both a boss and a finish line asks the player which is the
   point. `WorldMarkerKind.Exit` now builds NO entity — it survives purely as the generator's repair target.
+- **Chest spots are cleared off the Necromancer's ground** (`BossClearCells`, 3). Chests are dealt across a
+  room's standable cells with no idea that one of them is now the boss's tile, so one could land ON him —
+  drawing in front of his sprite and parking its cost balloon and E prompt across the middle of the fight.
+  A whole apron is cleared rather than the single cell, because the balloon draws above the chest and the
+  activation reach is generous. Observed on roughly one seed in three.
 - **The tutorial shaft aims at a room's FLOOR, not at open space.** The old rule — rise until every column of
   the opening is open — sounds like "until you break into a room" and is not: when the ten columns straddle a
   bottom room's WALL, that row is never fully open, the scan sails past the room and stops at the floor of
@@ -364,7 +369,12 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   grid costs one draw; text cannot join a mesh, so labels are POOLED entities repositioned rather than
   created. Icons are `ItemIcons`: **8x8 pixel GRIDS authored as strings**, one quad per filled cell, keyed by
   STAT rather than by item so shape says what it does and tier colour says how much — and no art files.
-  Cell size floors to whole pixels so an icon never lands off-grid. **Esc is NOT the prompt's cancel**: the
+  Cell size floors to whole pixels so an icon never lands off-grid. **Every `ItemStat` must have a grid**: `HeartsMult`
+  and `FlamesMult` had none for weeks, so four items (two of them Legendary) drew as BLANK SLOTS, and it took
+  a promo screenshot, a generated background and a parse of the file to notice. The multiplier pair reads as
+  the flat icon's own object shrunk into a corner with a 3x3 multiply mark — and the sizes are not arbitrary:
+  rendered at 8x8, a 6-wide heart with a lit interior reads as a BOWL, a 3-wide up-arrow reads as a CRUCIFIX,
+  and a 4x4 multiply sign reads as a BOWTIE. Draw these, render them, and LOOK at them. **Esc is NOT the prompt's cancel**: the
   shell owns Esc and runs first, so it would close the whole menu; cancel is a button and clicking off the
   prompt also cancels.
 - **ONE-WAY platforms are a FILTER, not a shape** (`CollisionLayers.OneWay`,
@@ -619,6 +629,36 @@ KNI/BlazorGL on web). The engine is **vendored as source you own** under
   ignored `devicePixelRatio`, so a 2x display got a smooth-upscaled soft image. A window at least
   1280x720 gets an exact integer scale.
 
+## Staged scenes and 60fps capture
+
+**These are dev tools that LIVE HERE now** (`Gameplay/Systems/SceneStagingSystem.cs`,
+`docs/scene-staging.md`), because the same machinery was built from scratch and thrown away THREE separate
+times to make promo material, costing hours of rediscovery each time.
+
+`MONODREAMS_SCENE_STAGE=boss|chest|inventory|loaded` drops the running game into a filmable situation — her
+beside a padded Necromancer with a spell build and hardened bodies gathered onto her floor, beside an
+affordable diamond chest, holding the whole item table, or simply loaded into normal play. **With the
+variable unset the system is not even constructed**, which is the only "off" that cannot be got wrong.
+
+Everything is granted through REAL items and the pools are filled a frame LATER, because
+`PlayerStatsSystem` reconciles hearts and flame slots from the loadout every frame: a poked `Max` is
+overwritten before it is ever drawn, and filling on the GRANT frame fills the maxima that are about to
+change (5 hearts of a pool becoming 9). The two things that make a take usable rather than a bug report are
+the ones nobody guesses: arming `TutorialGate.Crossed` — or enemies are frozen and there is no clock —
+while SUPPRESSING `CountdownSpellSystem`, whose answer to that same edge is to freeze the world and fly the
+camera across the level to the boss; and probing the tile grid for a genuinely standable flat span instead
+of aiming at a coordinate, since in a generated world "beside the boss" is wherever his floor happens to
+keep going.
+
+`MONODREAMS_SCREENSHOT=raw` adds the capture mode PNG cannot be — the backbuffer's `Color[]` reinterpreted
+via `MemoryMarshal` and written synchronously, ~57fps sustained at 1280x720 against PNG's ~15-26, at
+3.5MiB a frame (a 20s take is 4.2GB, hence `MONODREAMS_SCREENSHOT_MAX_FRAMES`). `tools/frames-to-gif.py`
+assembles it under three rules that were each an artefact first: nearest-neighbour ONLY when the reduction
+FACTOR is whole — tested on the factor, NOT on divisibility, or the tool's own 3x default (1280/3 = 426.67)
+falls through to area-averaging and softens every pixel of the art it exists to preserve — ONE shared
+palette with no dither so colours cannot crawl between frames, and time-based sampling so an uneven capture
+holds a frame instead of juddering the whole clip.
+
 ## Build & verify
 
 ```bash
@@ -645,6 +685,20 @@ must be FOREGROUND or the browser throttles requestAnimationFrame and the game d
 Log level is Debug on desktop / Info on web (a console.log per line is expensive there) —
 `MONODREAMS_LOG_LEVEL=debug` overrides. Build desktop once before web (the web content build borrows `dotnet-mgcb`
 native libs from the cache). Details: `docs/engine/web-targeting.md` and the two head csprojs.
+
+**A clone with NO licensed music still builds and runs.** `Content/Music/*.ogg` is gitignored — the
+Epidemic Sound licence covers shipping those tracks inside the game, not publishing them as source from a
+public repo — and MGCB hard-fails on a missing input, so before this a fresh clone could not build AT ALL
+(five `error : The source file … does not exist!`). `Content/MusicPlaceholders.targets`, imported by both
+heads, copies `tools/placeholder-track.ogg` (2s of our own silence) over any absent track, taking the track
+list from `Content.mgcb`'s own `#begin Music/` blocks and NEVER overwriting a real file. It warns
+**GMTK0001** naming every silent track on EVERY build, because it hashes each track against the placeholder
+rather than trusting a marker file — that is what makes the tenth build as loud as the first, where a stale
+marker would mean a mute release nobody was warned about. `tools/publish-itch.sh` refuses to package a tree
+containing one, checked before any build runs. And `MediaPlayerMusicPlayer` answers a `Song` that fails to
+load with silence plus one Warning — it must `MediaPlayer.Stop()` in that catch, because MediaPlayer holds
+ONE stream and a track swap only fades the outgoing one DOWN: doing nothing there ramps the OLD track back
+up under a system that believes the new one is playing.
 
 **Shipping to itch.io is `tools/publish-itch.sh`** (`docs/publishing-itch.md`) — three channels to
 `roooliv/witch-v-necromancer`: `html5` (19MB), `osx-arm64` (91MB), `osx-x64` (85MB). Each is ASSERTED

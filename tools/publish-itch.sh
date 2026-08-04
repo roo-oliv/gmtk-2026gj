@@ -283,7 +283,45 @@ PLIST
   note "bundle         $(du -sh "$stage" | cut -f1 | tr -d ' ')"
 }
 
+# ==================================================================== music preflight
+# The licensed .ogg masters are gitignored (Content/ATTRIBUTION.md), and the content build stands
+# tools/placeholder-track.ogg — 2s of silence — in for any that is absent so a fresh clone can build at
+# all (Content/MusicPlaceholders.targets). That substitution is exactly the kind of failure this script
+# exists to catch: the build SUCCEEDS, the upload works, and the game is mute. The build's GMTK0001
+# warning says so, but a warning scrolls past in a wall of MSBuild output and a push does not.
+#
+# Checked BEFORE any build, so it costs seconds rather than a full three-channel package. Expected
+# tracks come from Content.mgcb's own `#begin Music/` blocks — the same source the substitution reads,
+# so a track added to the game cannot be missed here.
+assert_real_music() {
+  local manifest="Gmtk2026.Core/Content/Content.mgcb"
+  local placeholder="tools/placeholder-track.ogg"
+  local placeholder_hash="" track path missing=() silent=()
+
+  [[ -f "$placeholder" ]] && placeholder_hash=$(shasum -a 256 "$placeholder" | cut -d' ' -f1)
+
+  while read -r track; do
+    path="Gmtk2026.Core/Content/$track"
+    if [[ ! -f "$path" ]]; then
+      missing+=("$track")
+    elif [[ -n "$placeholder_hash" && "$(shasum -a 256 "$path" | cut -d' ' -f1)" == "$placeholder_hash" ]]; then
+      silent+=("$track")
+    fi
+  done < <(sed -n 's|^#begin \(Music/.*\)$|\1|p' "$manifest")
+
+  if [[ ${#missing[@]} -gt 0 || ${#silent[@]} -gt 0 ]]; then
+    die "the music in this tree is not shippable.
+    ${#silent[@]} silent placeholder(s): ${silent[*]:-none}
+    ${#missing[@]} absent (the build would substitute silence): ${missing[*]:-none}
+    Restore the real tracks with tools/clip-music.py — Content/ATTRIBUTION.md records the master and
+    the exact arguments for each one. A build with these in it is mute, and nothing downstream says so."
+  fi
+  note "music          $(sed -n 's|^#begin Music/||p' "$manifest" | wc -l | tr -d ' ') licensed track(s) present, none placeholder"
+}
+
 # ============================================================================ run
+say "Preflight"
+assert_real_music
 [[ $do_web -eq 1 ]] && stage_web
 if [[ $do_mac -eq 1 ]]; then
   for rid in "${MAC_RIDS[@]}"; do stage_mac "$rid"; done

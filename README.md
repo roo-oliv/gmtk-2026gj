@@ -41,6 +41,41 @@ dotnet run   --project Gmtk2026.Web -p:MonoDreamsPlatform=web   # serves at http
 Set `MONODREAMS_SCREENSHOT=1` to dump PNG frames of the base screen to the debug dir (a quick way
 to verify visuals headlessly).
 
+## Audio: the music is licensed, so it is not in this repo
+
+The five music tracks are **licensed Epidemic Sound masters** (Jon Björk). The licence covers shipping
+them inside the game; it does not cover republishing the audio itself, and this repo is public — so
+`.gitignore` excludes `Gmtk2026.Core/Content/Music/*.ogg`. Everything else you hear is in the repo: the
+sound effects are either synthesised by `tools/build-sfx.py` or short licensed clips, and
+[`Gmtk2026.Core/Content/ATTRIBUTION.md`](Gmtk2026.Core/Content/ATTRIBUTION.md) records the provenance of
+every one.
+
+**So a clone has no music, and that is fine — nothing extra to do.** The content build stands
+`tools/placeholder-track.ogg` (two seconds of silence, ours) in for any track it cannot find, because
+MGCB hard-fails on a missing input and would otherwise take the whole build down with it. You get:
+
+```
+warning GMTK0001: SILENT PLACEHOLDER music: ambient-calm, ambient-storm, … DO NOT SHIP THIS BUILD
+```
+
+and a game that builds, runs and plays normally, with silence where those tracks would be. The warning
+repeats on **every** build, not just the one that wrote the placeholders, so a mute build cannot go quiet
+on you; `tools/publish-itch.sh` refuses to package at all while any track is a placeholder. Nothing is
+ever overwritten: a real `.ogg` on disk is used exactly as-is, and the built output is byte-identical to
+the owner's. See `Gmtk2026.Core/Content/MusicPlaceholders.targets` for the mechanism.
+
+**Restoring the real tracks** (the owner, on a new machine): the masters are not in the repo either —
+they live in local storage. Re-download each from the Epidemic Sound link in `ATTRIBUTION.md` and re-cut
+it with the exact arguments recorded there, e.g.
+
+```bash
+python3 tools/clip-music.py "~/Downloads/ES_Storm Rising - Jon Bjork - Adapted ….wav" \
+  --out ambient-storm --end 116.4 --fade-out 0.5
+```
+
+`clip-music.py` is deterministic, so the result is byte-identical to what shipped. Then rebuild; the real
+tracks replace the placeholders and the warning goes away.
+
 ## Content pipeline
 
 The shared **`Gmtk2026.Core/Content/Content.mgcb`** is built by **both** heads: the desktop head via

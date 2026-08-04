@@ -149,10 +149,18 @@ the entry most worth carrying into the credits.
 > repo is public — the licence covers shipping them inside the game, not redistributing the audio as
 > source. `.gitignore` excludes `Content/Music/*.ogg`.
 >
-> **A fresh clone therefore cannot build the content until they are restored**, because `Content.mgcb`
-> has a `#begin Music/<name>.ogg` block for each one and MGCB fails on a missing input. To restore, take
-> the masters listed below and re-run `tools/clip-music.py` with the exact arguments recorded for each
-> track — the tool is deterministic, so the result is byte-identical to what shipped.
+> **A fresh clone still builds and runs.** It used not to: `Content.mgcb` has a `#begin Music/<name>.ogg`
+> block for each track and MGCB hard-fails on a missing input, so a clone hit five
+> `The source file '…ambient-calm.ogg' does not exist!` errors and could not build the content at all —
+> the project was unusable by anyone but its owner. `Content/MusicPlaceholders.targets` now copies
+> `tools/placeholder-track.ogg` (2s of silence we generated, `tools/build-placeholder-track.py`) over any
+> absent track, warns **GMTK0001** naming each one on every build, and never touches a real file. The
+> game runs silent where that track would have played; `tools/publish-itch.sh` refuses to package a tree
+> with a placeholder in it.
+>
+> To restore the real audio, take the masters listed below and re-run `tools/clip-music.py` with the exact
+> arguments recorded for each track — the tool is deterministic, so the result is byte-identical to what
+> shipped, and the next build picks it up over the placeholder.
 
 
 These are **`Song`s, not `SoundEffect`s**: committed as `.ogg` under `Content/Music/`, built by
@@ -244,3 +252,8 @@ sitting downloadable in a public repository. That is a much closer thing to redi
 alternative is one line — gitignore `Gmtk2026.Core/Content/Music/*.ogg` — at the cost that a fresh clone
 builds silent until someone re-runs `clip-music.py` against the masters. Everything needed to do that is
 recorded above.
+
+That is the decision that was taken. The cost turned out to be worse than "builds silent" — MGCB fails on
+a missing input, so it was "does not build" — which is what `Content/MusicPlaceholders.targets` exists to
+correct: it stands 2s of our own silence in for an absent track and warns GMTK0001 about it on every
+build. The clone builds and plays; only the music is missing, loudly.

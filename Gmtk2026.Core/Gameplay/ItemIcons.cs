@@ -136,6 +136,40 @@ public static class ItemIcons
             "#+++##..",
             ".####...",
         ],
+        // The two MULTIPLIER pools are the flat icon's own object shrunk into the lower-right corner with a
+        // MULTIPLY SIGN read first, top-left: "× hearts", "× flames". The mark is what the stat is — these
+        // are the only percentages over a pool of whole icons — and it is the same mark on both, so the two
+        // pairs (flat, mult) are one family rather than four unrelated drawings.
+        //
+        // The object had to SHRINK for the mark to fit, and 5 cells wide is the floor for both: a heart needs
+        // an odd width for its notch and point, and 6-wide-with-a-lit-interior reads as a BOWL (the lobes
+        // stop being lobes). The mark is 3x3 for the same kind of reason — at 4x4 an × has a solid 2x2 middle
+        // and reads as a bowtie — with a lit core so it still registers on the dimmest ranks (VeryRare's dark
+        // green is the darkest body colour either of these items wears).
+        [ItemStat.HeartsMult] =
+        [
+            "#.#.....",
+            ".+......",
+            "#.#.....",
+            "...##.##",
+            "...#+++#",
+            "...#+++#",
+            "....###.",
+            ".....#..",
+        ],
+        // The same mark over a small flame. It leans the other way from the big one on purpose: two drawings
+        // of one substance, not the same drawing at two sizes.
+        [ItemStat.FlamesMult] =
+        [
+            "#.#.....",
+            ".+......",
+            "#.#...#.",
+            ".....##.",
+            "....###.",
+            "...#+###",
+            "...#++##",
+            "....###.",
+        ],
         // Specks going round a core: the halo. The core is the same tapered blob the flame icon uses, so
         // the two read as the same substance doing two different jobs.
         [ItemStat.OrbitFire] =

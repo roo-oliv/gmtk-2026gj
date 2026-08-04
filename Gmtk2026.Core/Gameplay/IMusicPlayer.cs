@@ -33,7 +33,17 @@ public interface IMusicPlayer
 /// single-track, streamed) rather than a missing feature of that one.</para>
 ///
 /// <para>A failed load is swallowed with a log line, deliberately: music is atmosphere, and a missing
-/// track should not take the game down. Silence plus a Warning is the right failure.</para>
+/// track should not take the game down. Silence plus a Warning is the right failure — and it is a case
+/// that really happens: the licensed <c>.ogg</c> masters are gitignored (Content/ATTRIBUTION.md), so a
+/// clone without them builds against silent placeholders, and a build predating that guard has no music
+/// <c>.xnb</c> at all. Verified by deleting <c>Content/Music</c> from a build's output: one Warning per
+/// track, no crash, and no retry storm — <see cref="Systems.AmbientMusicSystem"/> records the track as
+/// current whether or not it started, so a failure costs one line and not one per frame.</para>
+///
+/// <para><b>A failed Play STOPS, which is not the same as doing nothing.</b> MediaPlayer holds one
+/// stream, so if a swap's new track cannot load and we simply return, the OUTGOING track — which the
+/// fade had only turned down, never stopped — ramps back up while the system believes the new one is
+/// playing. Silence is what a missing track must sound like, so the catch stops the stream.</para>
 /// </summary>
 public sealed class MediaPlayerMusicPlayer(ContentManager content) : IMusicPlayer
 {
@@ -58,6 +68,10 @@ public sealed class MediaPlayerMusicPlayer(ContentManager content) : IMusicPlaye
         {
             Logger.Warning($"Music track '{trackKey}' failed to play: {exception.Message}");
             _loaded = null;
+            // Whatever was playing before this swap is still on the one stream, turned down rather than
+            // stopped. Leave it and the fade ramps the OLD track back up under a system that thinks the
+            // new one is on.
+            try { MediaPlayer.Stop(); } catch { /* nothing to stop, or no audio device at all */ }
         }
     }
 

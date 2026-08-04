@@ -101,6 +101,10 @@
     </KniContentReference>
   </ItemGroup>
 
+  <!-- Same guard the desktop head imports: stands silence in for any licensed music track that is not
+       on this machine, so a fresh clone builds and runs. Warns GMTK0001 naming what it substituted. -->
+  <Import Project="..\Gmtk2026.Core\Content\MusicPlaceholders.targets" />
+
   <!-- Stage the cross-platform native libs + set the /reference: args before MGCB runs. -->
   <Target Name="PrepareKniContentNativeShim" BeforeTargets="RunContentBuilder">
     <PropertyGroup>

@@ -47,6 +47,11 @@
     </MonoGameContentReference>
   </ItemGroup>
 
+  <!-- Stands silence in for any licensed music track that is not on this machine, so a fresh clone
+       builds and runs (MGCB hard-fails on a missing input, and Content/Music/*.ogg is gitignored).
+       Warns GMTK0001 naming every track it substituted. See the file's own header. -->
+  <Import Project="..\Gmtk2026.Core\Content\MusicPlaceholders.targets" />
+
   <ItemGroup>
     <!-- The art drop folder (file: asset keys — see Content/Art/MANIFEST.md): copied raw beside the
          executable so a run WITHOUT a resolved source tree (a packaged build) still finds the art.

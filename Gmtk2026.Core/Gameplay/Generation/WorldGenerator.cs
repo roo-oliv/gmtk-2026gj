@@ -1068,7 +1068,26 @@ public sealed class WorldGenerator(WorldSpec spec)
         }
         world.Markers.RemoveAll(m => m.Type == WorldMarkerKind.Necromancer);
         world.Markers.Add(new WorldMarker(WorldMarkerKind.Necromancer, exit.CellX, exit.CellY));
+
+        // AND CLEAR THE CHESTS OFF HIM. Chest spots are dealt across a room's standable cells with no idea
+        // that one of them is now the boss's tile, so a chest could land on top of him — drawing in front of
+        // his sprite (chests sit at a higher depth) and parking its cost balloon across the middle of the
+        // fight, with the E prompt competing for attention with his flame patterns. Found while staging a
+        // promo shot, where the workaround was deleting the chest by hand.
+        //
+        // The whole APRON is cleared, not just his exact cell: the balloon is drawn above the chest and the
+        // activation radius is generous, so a chest a couple of cells away still overlaps the fight.
+        var cleared = world.Markers.RemoveAll(m =>
+            m.Type == WorldMarkerKind.ChestSpot
+            && Math.Abs(m.CellX - exit.CellX) <= BossClearCells
+            && Math.Abs(m.CellY - exit.CellY) <= BossClearCells);
+        if (cleared > 0)
+            Logger.Debug($"[world] Cleared {cleared} chest spot(s) from the Necromancer's ground.");
     }
+
+    /// <summary>Cells around the Necromancer kept free of chest spots. Three is the reach of a chest's cost
+    /// balloon plus its activation region, measured in cells.</summary>
+    private const int BossClearCells = 3;
 
     /// <summary>
     /// Proves the tutorial with the same jump arc everything else is proved with: from the cell she actually
